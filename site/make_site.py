@@ -27,7 +27,7 @@ OUT = os.path.join(HERE, "public")
 
 # The order of the guides, and the label each guide's page shows; others come last
 STEPS = [("AI の活用法", ["rireki", "website", "moushikomi", "genba", "kaiseki", "kanri", "news"]),
-         ("手引き", ["tenshoku", "gakusei", "keikaku"])]
+         ("手引き", ["tenshoku", "kigyou", "gakusei", "keikaku"])]
 NEWS_ON_TOP = 3
 # The fixes Gemini makes by itself on the server (tools/kaiseki_jidou.py), when AIAI_JIDOU names their folder
 JIDOU = os.environ.get("AIAI_JIDOU", "")

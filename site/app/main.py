@@ -27,8 +27,8 @@ SITE = os.environ.get("AIAI_SITE", "http://127.0.0.1:8020").rstrip("/")
 
 # The order and grouping of the skills on the list; others come last
 GROUPS = [("AI の活用法", ["rireki", "website", "moushikomi", "genba", "kaiseki", "kanri", "news"]),
-          ("手引き", ["tenshoku", "gakusei", "keikaku"])]
-ICONS = {"rireki": ft.Icons.HISTORY, "tenshoku": ft.Icons.WORK_OUTLINE, "gakusei": ft.Icons.SCHOOL, "genba": ft.Icons.PHOTO_CAMERA,
+          ("手引き", ["tenshoku", "kigyou", "gakusei", "keikaku"])]
+ICONS = {"rireki": ft.Icons.HISTORY, "tenshoku": ft.Icons.WORK_OUTLINE, "kigyou": ft.Icons.STOREFRONT, "gakusei": ft.Icons.SCHOOL, "genba": ft.Icons.PHOTO_CAMERA,
          "website": ft.Icons.LANGUAGE, "moushikomi": ft.Icons.EVENT_AVAILABLE, "keikaku": ft.Icons.GRASS,
          "kaiseki": ft.Icons.INSIGHTS, "kanri": ft.Icons.SHIELD_OUTLINED, "news": ft.Icons.NEWSPAPER}
 STEPS = [("1", "手引きを選ぶ"), ("2", "あなたの AI に貼る"), ("3", "対話しながら作る")]
