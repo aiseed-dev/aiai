@@ -12,7 +12,7 @@ AI に [SKILL.md](SKILL.md) を読ませると、AI があなたに聞きなが�
   確かめた日(2026-11-20)を付けて書いてあります
 
 - 人を雇うときに要る会社の決まり(財務規則、就業規則、報酬と給与、旅費、文書管理、識別情報の扱い、情報セキュリティ)は、
-  [kitei](kitei/) に、標準の形と注意書きを置いてあります
+  aiai tools の [kitei](https://github.com/aiseed-dev/aiai-tools/tree/main/kitei) に、標準の形と注意書きがあります
 
 ## まだ無いもの
 
