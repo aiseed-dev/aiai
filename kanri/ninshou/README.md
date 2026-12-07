@@ -1,7 +1,7 @@
 # 開発者の ID
 
-aiseed-dev の開発者に、`aiseed.dev` のアカウントを 1 人 1 つ渡します。1 つのアカウントで、メール、Web の道具、
-WireGuard に入れ、そのアカウントを止めると、同じ日に全部が止まります。Microsoft 365 で Entra ID が受け持つ役です。
+aiseed-dev の開発者に、`aiseed.dev` のアカウントを 1 人 1 つ渡します。1 つのアカウントで、メールと Web の道具に
+入れ、そのアカウントを止めると、同じ日に全部が止まります。Microsoft 365 で Entra ID が受け持つ役です。
 
 ID は deb2 の OpenLDAP(slapd)に置き、Web には LemonLDAP::NG が OpenID Connect とパスキーでサインインを出します。
 メールは Dovecot が slapd で機械ごとのパスワードを確かめます。どちらも Debian の部品です。PocketBase は、作る人が
