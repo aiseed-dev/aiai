@@ -1,8 +1,0 @@
-[Unit]
-Description=hikae: check every day kept with sha256sum -c
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 /usr/local/sbin/hikae.py --config /etc/hikae/hikae.toml kensa
-Nice=10
-IOSchedulingClass=idle

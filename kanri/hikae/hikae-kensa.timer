@@ -1,9 +1,0 @@
-[Unit]
-Description=hikae: check every day kept, on the first of each month at 6 o'clock
-
-[Timer]
-OnCalendar=*-*-01 06:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target

@@ -6,7 +6,7 @@ from what backup software is for, is kanri/hikae/README.md.
 
 A backup is there to put things back when the original is gone:
 
-- It is checked by putting back: `kurabe` restores the latest day into a
+- It is checked by putting back: `kurabe` (monthly) restores the latest day into a
   scratch folder and compares it with the machine it came from.
 - It is not lost with the original: the backup machine logs in to each
   machine with a key tied to `rrsync -ro /` (read only), so a machine that
@@ -15,16 +15,15 @@ A backup is there to put things back when the original is gone:
 - It goes back in time: one folder a day, every day for two weeks, one a
   week up to two months, one a month after that; a file unchanged since
   an earlier day is a hard link to it.
-- It runs unwatched and tells when it stops: each run writes a status file
-  and can send it to report_url (tools/hikae_uketoru.py receives it); on a
-  failure notify_command runs; `miru --max-age-hours` notices a silent stop.
+- It runs unwatched and tells when it stops: every run, good or not, hands
+  its result to notify_command (a message to a person), so a night with no
+  message means the backup machine has stopped.
 - It opens on the worst day: the copies are plain files on an unencrypted
   disk, in the same paths as on the machine, with SHA256SUMS that
   `sha256sum -c` checks; nothing here is needed to put them back.
 - The copies are sound: an empty copy or a broken SQLite file is a failure,
-  and kiroku.json marks whether the day is complete; `kensa` reads the whole
-  disk monthly. When the backup disk is not mounted, nothing is copied, so
-  the system disk is never filled.
+  and kiroku.json marks whether the day is complete. When the backup disk is
+  not mounted, nothing is copied, so the system disk is never filled.
 - Only what cannot be made again is copied, and the list is not here:
   whoever owns the data declares its places on the machine that holds it,
       /etc/hikae.d/<who>.txt                    any place on the machine
@@ -36,8 +35,7 @@ A backup is there to put things back when the original is gone:
     python3 hikae.py toru           # the nightly run (as root, from a systemd timer)
     python3 hikae.py kurabe [--day D] [--machine M] [--path P]   # put a day back into a scratch folder and compare it with the machines
     python3 hikae.py modosu --machine M --path P --to DIR [--day D]   # put a place back into a folder
-    python3 hikae.py miru [--dir DIR] [--max-age-hours 26] [--notify]  # the last results
-    python3 hikae.py kensa              # read the whole disk: sha256sum -c of every day (monthly)
+    python3 hikae.py miru               # the last results and the days kept
     python3 hikae.py utsusu --to DIR    # copy the days to a disk kept in another place
     python3 hikae.py kagi --from ADDR   # the line for root's authorized_keys on each machine
 """
@@ -56,7 +54,6 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-import urllib.request
 
 DECLARE_DIRS = ["/etc/hikae.d/", "/home/*/.config/hikae.d/"]
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -72,8 +69,6 @@ DEFAULTS = {
     "status_dir": "/var/lib/hikae",
     "link_days": 3,
     "require_mount": True,  # dest must be a disk of its own; when it is not mounted, nothing is copied
-    "report_url": "",
-    "report_token_file": "",
     "notify_command": [],
 }
 VANISHED = 24  # rsync: some files vanished while copying; something is always running, so not a failure
@@ -406,7 +401,7 @@ def days_to_keep(days, today, cfg):
 
 
 def finish(cfg, record, dest):
-    """Writes <status_dir>/<kind>.json, prints, reports, and on a failure notifies."""
+    """Writes <status_dir>/<kind>.json, prints, and hands the result to notify_command."""
     record.setdefault("finished", datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
     record["ok"] = not record["problems"]
     if dest:
@@ -420,15 +415,13 @@ def finish(cfg, record, dest):
     os.replace(path + ".tmp", path)
     text = summary(record)
     print(text)
-    report(cfg, record)
-    if not record["ok"]:
-        notify(cfg, text)
+    notify(cfg, text)
     return 0 if record["ok"] else 1
 
 
 def summary(record, stale=""):
     head = "OK" if record.get("ok") and not stale else "NG"
-    what = {"kurabe": "戻して比べた", "kensa": "盤を調べた"}.get(record.get("kind"), "控え")
+    what = "戻して比べた" if record.get("kind") == "kurabe" else "控え"
     lines = [f"{what} {head} {record.get('day', '?')}(終わり {record.get('finished', '?')})"]
     if stale:
         lines.append(stale)
@@ -443,21 +436,6 @@ def summary(record, stale=""):
     lines += ["  問題: " + p for p in record.get("problems", [])]
     lines += ["  注意: " + n for n in record.get("notes", [])]
     return "\n".join(lines)
-
-
-def report(cfg, record):
-    if not cfg.get("report_url"):
-        return
-    headers = {"Content-Type": "application/json", "User-Agent": "hikae"}
-    if cfg.get("report_token_file"):
-        with open(cfg["report_token_file"]) as f:
-            headers["Authorization"] = "Bearer " + f.read().strip()
-    req = urllib.request.Request(cfg["report_url"], data=json.dumps(record, ensure_ascii=False).encode(),
-                                 headers=headers, method="POST")
-    try:
-        urllib.request.urlopen(req, timeout=30).read()
-    except Exception as e:  # the backup itself is done; a report that cannot be sent is shown, not fatal
-        print(f"報告を送れませんでした({cfg['report_url']}): {e}", file=sys.stderr)
 
 
 def notify(cfg, text):
@@ -599,25 +577,6 @@ def utsusu(cfg, to):
     return 0, f"{len(there)} 日分を {to} に写しました(最後の日 {there[-1] if there else 'なし'})"
 
 
-# ---------- reading the whole disk ----------
-
-def kensa(cfg):
-    """kurabe reads only the latest day, so a file that only old days hold could rot unseen.
-    Every day is checked with sha256sum -c. Run monthly."""
-    dest, record = cfg["dest"], new_record("kensa")
-    problem = disk_problem(cfg, dest)
-    if problem:
-        record["problems"].append(problem)
-        return finish(cfg, record, None)
-    for d in days_in(dest):
-        r = subprocess.run(["sha256sum", "--quiet", "--strict", "-c", "SHA256SUMS"], cwd=os.path.join(dest, d),
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-        if r.returncode:
-            record["problems"].append(f"{d} の SHA256SUMS と合いません: " + " ".join(r.stdout.split("\n")[:3]))
-    record["notes"].append(f"{len(days_in(dest))} 日分を sha256sum -c で確かめました")
-    return finish(cfg, record, dest)
-
-
 # ---------- trying it, before anything is narrowed ----------
 
 def tameshi(cfg):
@@ -667,48 +626,24 @@ def tameshi(cfg):
 
 # ---------- looking at the result ----------
 
-def load(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f), ""
-    except (OSError, ValueError) as e:
-        return {}, f"結果がありません({path}: {e})"
-
-
-def age_hours(record):
-    try:
-        end = datetime.datetime.fromisoformat(record["finished"])
-    except (KeyError, ValueError):
-        return None
-    return (datetime.datetime.now().astimezone() - end).total_seconds() / 3600
-
-
-def miru(cfg, folder, max_age_hours, kurabe_max_age_days, kensa_max_age_days, do_notify):
-    """Shows toru.json and kurabe.json of a folder (the status folder here, or where the
-    reports are received) and, with the limits, treats a result that is too old as a stop."""
-    texts, ok = [], True
-    for kind, limit, what in (("toru", max_age_hours, "控え"), ("kurabe", kurabe_max_age_days * 24, "戻して比べるの"),
-                              ("kensa", kensa_max_age_days * 24, "盤を調べた")):
-        record, stale = load(os.path.join(folder, kind + ".json"))
-        if kind != "toru" and not record and not limit:
-            continue
-        age = age_hours(record) if record else None
-        if record and limit and (age is None or age > limit):
-            stale = f"最後の{what}結果は {age or 0:.0f} 時間前です(止まっているかもしれません)"
-        texts.append(summary(record, stale) if record else stale)
-        ok = ok and bool(record.get("ok")) and not stale
-    dest = cfg.get("dest")
-    if dest and os.path.isdir(dest) and folder == cfg.get("status_dir"):
-        days = []
+def miru(cfg):
+    """The last toru.json and kurabe.json, and whether each of the last days is complete."""
+    for kind in ("toru", "kurabe"):
+        try:
+            with open(os.path.join(cfg["status_dir"], kind + ".json"), encoding="utf-8") as f:
+                print(summary(json.load(f)))
+        except (OSError, ValueError):
+            print(f"{kind}: 結果はまだありません")
+    dest = cfg["dest"]
+    if os.path.isdir(dest):
         for d in days_in(dest)[-7:]:
-            k, err = load(os.path.join(dest, d, "kiroku.json"))
-            days.append(f"  {d}: {'記録なし' if err else 'そろった' if k.get('ok') else '欠けあり'}")
-        texts.append("\n".join(days))
-    text = "\n".join(t for t in texts if t)
-    print(text)
-    if not ok and do_notify:
-        notify(cfg, text)
-    return 0 if ok else 2
+            try:
+                with open(os.path.join(dest, d, "kiroku.json"), encoding="utf-8") as f:
+                    mark = "そろった" if json.load(f).get("ok") else "欠けあり"
+            except (OSError, ValueError):
+                mark = "記録なし"
+            print(f"  {d}: {mark}")
+    return 0
 
 
 # ---------- the key line for the machines ----------
@@ -742,19 +677,13 @@ def main():
     r.add_argument("--machine", required=True)
     r.add_argument("--path", required=True, help="機械の上の場所")
     r.add_argument("--to", required=True, help="戻す先のフォルダー")
-    m = sub.add_parser("miru", help="最後の結果と、取ってある日")
-    m.add_argument("--dir", help="結果のフォルダー(既定は設定の status_dir。報告を受ける所でも使える)")
-    m.add_argument("--max-age-hours", type=float, default=0, help="控えの結果がこれより古いと、止まっていると見る")
-    m.add_argument("--kurabe-max-age-days", type=float, default=0, help="戻して比べた結果がこれより古いと、止まっていると見る")
-    m.add_argument("--kensa-max-age-days", type=float, default=0, help="盤を調べた結果がこれより古いと、止まっていると見る")
-    m.add_argument("--notify", action="store_true", help="NG か古いときに notify_command を動かす")
-    sub.add_parser("kensa", help="全部の日を sha256sum -c で確かめる。月に 1 度")
+    sub.add_parser("miru", help="最後の結果と、取ってある日")
     o = sub.add_parser("utsusu", help="別の所に置く盤に、日々を写す")
     o.add_argument("--to", required=True, help="その盤の上のフォルダー")
     g = sub.add_parser("kagi", help="各機械の authorized_keys に置く 1 行")
     g.add_argument("--from", dest="src", required=True, help="この控えの機械の番地")
     a = ap.parse_args()
-    cfg = load_config(a.config if a.cmd != "miru" or os.path.exists(a.config) else None)
+    cfg = load_config(a.config)
     if a.cmd == "tameshi":
         return tameshi(cfg)
     if a.cmd == "toru":
@@ -771,9 +700,7 @@ def main():
         print(err or f"{day} の {a.machine}:{a.path} を {a.to} に戻しました")
         return rc
     if a.cmd == "miru":
-        return miru(cfg, a.dir or cfg["status_dir"], a.max_age_hours, a.kurabe_max_age_days, a.kensa_max_age_days, a.notify)
-    if a.cmd == "kensa":
-        return kensa(cfg)
+        return miru(cfg)
     if a.cmd == "utsusu":
         rc, text = utsusu(cfg, a.to)
         print(text)

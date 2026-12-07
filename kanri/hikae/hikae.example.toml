@@ -11,11 +11,8 @@ ssh_key = "/root/.ssh/hikae"              # 取りに行く鍵
 known_hosts = "/etc/hikae/known_hosts"    # 各機械の機械の鍵(違う機械に繋がないため)
 status_dir = "/var/lib/hikae"            # 最後の結果(toru.json と kurabe.json)
 
-# 結果を控えの外に送る(要らなければ空のまま)
-report_url = ""                           # 例: "https://example.com/hikae/v1/report"
-report_token_file = ""                    # 例: "/etc/hikae/report_token"(600)
-
-# 欠けがあったとき、結果の文を標準入力に渡して動かす命令(要らなければ空のまま)
+# 毎回(よいときも)、結果の文を標準入力に渡して動かす命令。人に届く物(メール、スマートフォンへの知らせ)にする。
+# 知らせが来ない夜は、控えの機械が止まっている
 notify_command = []                       # 例: ["/usr/local/sbin/hikae-shirase"]
 
 [[machine]]

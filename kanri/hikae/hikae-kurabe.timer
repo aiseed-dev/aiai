@@ -1,8 +1,8 @@
 [Unit]
-Description=hikae: put back and compare, every Sunday at 5 o'clock
+Description=hikae: put back and compare, on the first Sunday of each month at 5 o'clock
 
 [Timer]
-OnCalendar=Sun *-*-* 05:00
+OnCalendar=Sun *-*-01..07 05:00
 Persistent=true
 
 [Install]
