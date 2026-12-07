@@ -39,7 +39,7 @@ debpc と deb2 の 22 番だけです。
 
 [cols="1,3",options="header"]
 |===
-|写す |`/var/vmail/`(Dovecot の箱)
+|写す |`/var/vmail/`(Dovecot の箱)、`/srv/kyouyuu/`(link:../../kyouyuu/[ファイルの共有])
 |写さない |DKIM の秘密鍵(`/etc/opendkim`)、利用者のパスワードのハッシュ(`/etc/dovecot/users`)、証明書の鍵
 (`/etc/letsencrypt`)。どれも作り直せます。控えの盤は暗号化しないので、秘密の値を置きません
 |===

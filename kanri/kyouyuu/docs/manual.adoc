@@ -1,0 +1,222 @@
+= ファイルの共有(SFTP) マニュアル
+:日付: 2026-12-08
+:toc:
+:toc-title: 目次
+
+人に渡す資料と、組織が持つ物(契約書、電子取引のデータ)を、deb2 の OpenSSH の SFTP で分けます。使う人は、
+FileZilla で入ります。deb2 にもう入っている OpenSSH の設定を足すだけで、新しいソフトもプログラムも要りません。
+自分の資料は、それぞれの機械に置き、自分の AI と扱います。
+
+== 1. 形
+
+=== 1.1 置き場の分け方
+
+[cols="1,3"]
+|===
+|置き場 |置く物
+
+|git(Forgejo の非公開の置き場)
+|小さな文字のデータで、履歴が要る物(事実のデータ、規定、設計)
+
+|SFTP(このマニュアル)
+|数が多い物、大きな物(PDF、写真)。公開できず、期限が来たら消す物(契約書、電子取引のデータ、識別情報が入る物)
+
+|GitHub(公開)
+|公開してよい物だけ
+|===
+
+公開できない物を git に入れないのは、git が、一度入れた物を履歴にずっと持つためです。SFTP なら、ファイルを消せば
+消え、控えの写しも、持つ日数が過ぎれば消えます。
+
+=== 1.2 フォルダー
+
+deb2 の `/srv/kyouyuu` の中に、2 つのフォルダーを置きます。使う人には、この中だけが見えます。
+
+[cols="1,1,3"]
+|===
+|フォルダー |入れる人(グループ) |中身
+
+|`watasu/`
+|皆(`kyouyuu`)
+|人に渡す資料。入ると、ここから始まります
+
+|`soshiki/`
+|代表と担当の人(`soshiki`)
+|組織が持つ物。契約書、電子取引のデータ
+|===
+
+同じグループの人は、互いのファイルを直し、消せます。誤って消した物は、控えから戻します(1.4)。
+
+=== 1.3 口と鍵
+
+* *SFTP の口(2022)を、外に開けます。* この口では SFTP だけが使え、シェルも転送も使えず、`/srv/kyouyuu` の外は
+  見えません。管理の SSH(22)は、今のとおり家の網からだけにします。`kyouyuu` の人は、22 では入れません。
+* *鍵だけで入ります。* 外に開けた SSH には、パスワードを試す接続が絶えず来ます。パスワードでは入れないので、
+  試しても入れません。
+* *鍵は、使う人の機械ごとに 1 つ作ります。* 秘密の鍵は、その機械から出しません。deb2 には公開の鍵だけを置き、
+  置き場(`/etc/ssh/kyouyuu/<名前>`)は root の物なので、使う人は鍵を足したり替えたりできません。
+
+設定は `60-kyouyuu.conf` です。
+
+=== 1.4 履歴と控え
+
+SFTP には履歴がありません。前の形に戻すのは、控えの仕組み(link:../../hikae/[メールの控え]、rsnapshot)が受け持ち、
+`/srv/kyouyuu` を夜ごとに写します。日ごとに 14 日、週ごとに 8 週、月ごとに 12 か月分を持ちます。
+
+== 2. 入れる(deb2)
+
+aiai のリポジトリの中で打ちます。1 つ打ったら、結果を見てから次に進みます。
+
+=== 2.1 グループとフォルダー
+
+[source,bash]
+----
+sudo addgroup kyouyuu
+sudo addgroup soshiki
+sudo install -d -o root -g root -m 755 /srv/kyouyuu /etc/ssh/kyouyuu
+sudo install -d -o root -g kyouyuu -m 2770 /srv/kyouyuu/watasu
+sudo install -d -o root -g soshiki -m 2770 /srv/kyouyuu/soshiki
+df -h /srv
+----
+
+`/srv/kyouyuu` とその上のフォルダーは、root の物で、ほかの人が書けない形でなければなりません(OpenSSH の
+`ChrootDirectory` の決まり)。`2770` の `2` で、中に作ったファイルはフォルダーのグループの物になります。
+
+=== 2.2 SSH の設定
+
+今の SSH の窓は閉じずに置き、設定を入れた後に、別の窓で入れることを確かめます。
+
+[source,bash]
+----
+sudo cp kanri/kyouyuu/60-kyouyuu.conf /etc/ssh/sshd_config.d/
+sudo sshd -t
+sudo systemctl restart ssh
+ss -ltn | grep -E ':(22|2022) '
+----
+
+`sshd -t` が何も出さなければ、設定に誤りはありません。
+
+=== 2.3 ufw
+
+[source,bash]
+----
+sudo ufw allow 2022/tcp comment 'SFTP kyouyuu'
+----
+
+=== 2.4 ルーター
+
+外から来る 2022 を deb2 に向けます。RTX830 では、メールの口と同じく、今の NAT の番号に静的な IP マスカレードを
+足し、外から入る向きの `ip filter` に、通す行を足します。
+
+----
+ip filter <空いている番号 1> pass * <deb2 の番地> tcp * 2022
+nat descriptor masquerade static <NAT の番号> <空いている番号 2> <deb2 の番地> tcp 2022
+----
+
+足したフィルターの番号を、外の口の `ip pp secure filter in` の並びに入れます。このコマンドは並びを丸ごと置き替える
+ので、今の番号を全部付けて、行ごと打ち直します(link:../../mail/docs/manual.adoc[メールのマニュアル] の 8.1)。
+
+=== 2.5 公開の DNS
+
+Cloudflare の DNS に、`sftp` の A の記録を、家の固定の番地で足します。雲は灰色(DNS のみ)にします。
+
+=== 2.6 控え
+
+写す物(`kanri/hikae/utsusu.txt`)に、`/srv/kyouyuu/` の行を足してあります。控えの機械で、新しい `rsnapshot.conf` を
+置き直し、試します。
+
+[source,bash]
+----
+sudo cp kanri/hikae/rsnapshot.conf /etc/rsnapshot.conf
+sudo rsnapshot configtest
+sudo rsnapshot -t daily
+----
+
+=== 2.7 指紋を控える
+
+使う人が初めて入るとき、FileZilla が deb2 の鍵の指紋を見せます。使う人が見比べられるように、指紋を控えて渡します。
+
+[source,bash]
+----
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+----
+
+== 3. 人を足す
+
+=== 3.1 使う人が、鍵を作る
+
+使う人が、自分の機械で打ちます。Mac、Linux、Windows(PowerShell)のどれでも同じです。鍵を守る合言葉を聞かれる
+ので、決めて入れます。
+
+[source,bash]
+----
+ssh-keygen -t ed25519 -f ~/.ssh/aiseed-kyouyuu
+----
+
+できた 2 つのうち、`aiseed-kyouyuu.pub`(公開の鍵)だけを管理する人に渡します。`.pub` の付かない方は、
+秘密の鍵なので渡しません。公開の鍵は、本人から来た物かを、会うか電話で、中身の末尾を読み合わせて確かめます。
+
+=== 3.2 deb2 に足す
+
+`<名前>` は、英小文字の呼び名です。組織の物を扱う人だけ、`soshiki` にも入れます。
+
+[source,bash]
+----
+sudo adduser --disabled-password --comment '' --no-create-home --home /nonexistent --shell /usr/sbin/nologin <名前>
+sudo adduser <名前> kyouyuu
+sudo adduser <名前> soshiki
+sudo install -o root -g root -m 644 aiseed-kyouyuu.pub /etc/ssh/kyouyuu/<名前>
+----
+
+2 台目の機械の鍵は、同じファイルに 1 行足します。
+
+[source,bash]
+----
+cat aiseed-kyouyuu.pub | sudo tee -a /etc/ssh/kyouyuu/<名前>
+----
+
+=== 3.3 FileZilla で入る
+
+FileZilla は、公式のサイト(https://filezilla-project.org/)か、Debian の `filezilla` で入れます。ほかのサイトに置いて
+ある物は使いません。
+
+. 「ファイル」の「サイトマネージャー」で、新しいサイトを作ります。
+. プロトコルは「SFTP」、ホストは `sftp.aiseed.dev`、ポートは `2022` にします。
+. ログオンの種類は「鍵ファイル」にし、ユーザーに `<名前>`、鍵ファイルに `~/.ssh/aiseed-kyouyuu`(`.pub` の付かない方)を
+  選びます。
+. 初めてつなぐと、deb2 の鍵の指紋が出ます。管理する人から受け取った指紋(2.7)と同じことを見てから、受け入れます。
+
+`watasu/` が開けば、入れています。
+
+== 4. 人を止める
+
+鍵のファイルを消せば、その人は入れなくなります。グループからも外し、名前を消します。
+
+[source,bash]
+----
+sudo rm /etc/ssh/kyouyuu/<名前>
+sudo deluser <名前> kyouyuu
+sudo deluser <名前> soshiki
+sudo deluser <名前>
+----
+
+1 台の機械を無くしたときは、`/etc/ssh/kyouyuu/<名前>` から、その機械の鍵の行だけを消します。
+
+== 5. 入った人を見る
+
+[source,bash]
+----
+sudo journalctl -u ssh --since today | grep 'Accepted publickey'
+----
+
+入った人の名前と、使った鍵の指紋が出ます。知らない名前や、無くしたはずの機械の鍵が無いかを見ます。
+
+== 出典
+
+* OpenSSH「sshd_config(5)」(`Match` の `LocalPort` と `Group`、`ChrootDirectory` は root の物でほかの人が書けない
+  こと、`RefuseConnection`)、「sftp-server(8)」(`-u` と `-d`)。Debian 13 の OpenSSH 10.0p2 の man で、2026-12-08 に
+  確かめた。設定は、同じ版の `sshd -t` と `sshd -T` で、2022 では閉じ込め、22 では `kyouyuu` の人を断ることを確かめた
+* FileZilla Wiki「Howto」(SFTP の「Key file」のログオンの種類。OpenSSH の形の鍵を使え、合言葉を聞く)
+  https://wiki.filezilla-project.org/Howto (2026-12-08 に確かめた)
+* ヤマハ「静的 IP マスカレードエントリの設定」
+  https://www.rtpro.yamaha.co.jp/RT/manual/rt-common/nat/nat_descriptor_masquerade_static.html (2026-12-07 に確かめた)

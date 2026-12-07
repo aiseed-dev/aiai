@@ -1,3 +1,4 @@
 # 写す物。1 行に 1 つ、空白で区切って: 機械の名前 番地 写す道 [外す道 ...]
 # 直したら python3 kanri/hikae/tsukuru.py で rsnapshot.conf を作り直す
 deb2 192.168.100.3 /var/vmail/
+deb2 192.168.100.3 /srv/kyouyuu/
