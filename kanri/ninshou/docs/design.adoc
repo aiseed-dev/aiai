@@ -1,0 +1,575 @@
+= 開発者の ID 設計書
+:日付: 2026-12-07
+:対象: kanri/ninshou/(この設計書と README.md)。設定のファイルと道具(`ninshou`)は、まだ作っていません
+:toc:
+:toc-title: 目次
+
+== 1. 目的
+
+aiseed-dev(設立の準備をしている一般社団法人)の開発者に、`aiseed.dev` のアカウントを 1 人 1 つ渡します。
+Microsoft 365 で Entra ID が受け持つ役を、OSS で受け持ちます。要るのは 3 つです。
+
+. 1 人に 1 つのアカウントで、メール(IMAP と送信)、Web の道具、WireGuard に入れる。
+. そのアカウントを止めると、メール、Web、WireGuard が、同じ日に全部止まる。
+. 会社にこの形を見せられるように、動く物として持つ。
+
+会社のドメインのアカウントが要る理由の 1 つに、Anthropic の Cyber Verification Program の Red Team Access があります。
+公開のページで確かめたことは次の通りです。
+
+* 申し込めるのは組織だけで、個人は申し込めません。プランは Enterprise と API です。
+* 組織は、次の守りがあると表明します: フィッシングに強い多要素認証、API キーを 7 日ごとに作り直すこと、会社の
+  ドメインのアカウント、組織が管理する機械、外への通信の制限、身元の調査(background checks)。
+* 申し込みには、組織の正式な名前、住所、登記の番号を用意します。社内のチームとして申し込むときは、
+  ISO/IEC 27001 の証明書、SOC 2 Type II の報告書、12 か月以上続けている有償のバグ報奨制度のどれかなどで、
+  守りの取り組みを示します。
+
+この ID の仕組みが受け持つのは、このうち「会社のドメインのアカウント」と「フィッシングに強い多要素認証」
+(Web のパスキー)です。組織が管理する機械、外への通信の制限、身元の調査は、この仕組みの外のことです。
+
+出典: Claude Help Center「Cyber Verification Program」(https://support.claude.com/articles/14604842-cyber-verification-program 、
+2026-10-06 更新)。2026-12-07 に確かめた。
+
+== 2. 今のメール
+
+deb2(Debian 13)のメールの形は、link:../../mail/docs/design.adoc[メールサーバーの設計書] にあります。この設計に
+関わるのは次の所です。
+
+* 利用者は、Dovecot の passwd-file(`/etc/dovecot/users`、ARGON2ID)だけです。
+* メールのアプリは、IMAP(993)と送信(465)を使い、送信の認証は Postfix から Dovecot に聞きます
+  (`smtpd_sasl_type = dovecot`)。認証した人は、自分のアドレスでだけ送れます(`/etc/postfix/sender_login`)。
+* 993 と 465 は、WireGuard(`wg0`、`10.77.0.0/24`、deb2 が `.1`)の中だけで使います。
+* 外からのメールは、Cloudflare の Email Routing と Worker から、deb2 の受け口に届き、LMTP で Dovecot に渡ります。
+
+メールのアプリは、パスキーを使えません。そのため、メールには機械ごとのパスワードを使います。
+
+== 3. 守ること
+
+* 外のサービスに頼るのは、大きな AI のモデルと Web サイトの公開だけにします。ID の仕組みは、自分で持ちます。
+* 識別情報は、今要る所にだけ置き、広げるときは少しずつにします。
+* セキュリティの更新は、なるべく Debian の部品で受けます。
+* 1 人が AI と一緒に動かし続けられる大きさにします。
+* 間違えると危ない物(サインインの確かめ)は、自分では書かず、確かめられた物を使います。
+
+== 4. PocketBase を調べたこと
+
+PocketBase は、本人のほかのプロジェクトで、アプリのサインインに使っています(たとえば種の交換のアプリは、API が
+利用者の札を PocketBase の `auth-refresh` に送って確かめ、5 分だけ覚えます)。そこで、最初の候補として深く調べました。
+どれも 2026-12-07 に確かめました。
+
+=== 4.1 版と続き方
+
+[cols="1,3",options="header"]
+|===
+|項目 |確かめたこと
+|今の版 |v0.43.0。Go の module の proxy では 2026-11-30 15:43:45(UTC)の物です。公式のサイトも v0.43.0 を出しています
+|置き場 |GitHub の `pocketbase/pocketbase` は、読むだけ(archived)です。README に「The repo has moved to
+https://ganigeorgiev.com/pocketbase/pocketbase」とあります。GitHub の最後の版は v0.40.6(2026-10-23)です。作者は、
+GitHub での LLM による迷惑な書き込み、GitHub に頼り続けたくないこと、GitHub の CVE の扱いの遅さを理由に挙げ、
+新しい版は作者のサイトにだけ置き、GitHub の写しは作らないと書いています(#7841)
+|Go の名前 |v0.41.0 から `ganigeorgiev.com/pocketbase` に変わりました。Go で組み込んでいる物は、名前を書き替えないと、
+直しを受け取れません。古い名前 `github.com/pocketbase/pocketbase` には、v0.40.6 の後の版はありません
+|1.0 の前 |公式の説明書は、v1.0.0 までは前の版との互換を保証せず、重要な本番のアプリにはまだ勧めない、と書いています。
+v0.43.0 でも、Go の API の名前がいくつか変わりました
+|出す間隔 |2026 年は、1 月 16 日の v0.36.0 から 11 月 30 日の v0.43.0 まで、小さな版を合わせて 45 の版を出しました。
+v0.22 の系統にも、直しを出し続けています(v0.22.60 まで)
+|作る人 |FAQ は、作者の個人の OSS で、範囲を絞り、ボランティアで作っていて、今ある物を超える手入れと支えは約束しない、と
+書いています。Issue と議論の場も、作者のサイトに移りました
+|ライセンス |MIT
+|===
+
+=== 4.2 認証の機能(v0.43.0 の説明書と、v0.40.6 のソース)
+
+* *パスワード*: あります。既定で有効です。
+* *OTP*: メールで届く数字の一時パスワード。既定で無効、8 桁、3 分。公式は、推測されうるので、重要なアプリでは MFA と
+  組み合わせるよう書いています。
+* *MFA*: パスワード、OTP、OAuth2 のうち違う 2 つを組み合わせます。既定で無効です。
+* *OAuth2*: Apple と Google を含む 30 ほどの提供者(v0.40.6 のソースの一覧)と、汎用の OpenID Connect(`oidc`、`oidc2`、`oidc3`)があります。
+  汎用の物は、`jwksURL` を設定したときだけ、ID トークンの署名を確かめます。
+* *パスキー(WebAuthn)*: ありません。説明書にも出てきません。求める Issue(#6800)は、2026-04-28 にロードマップの
+  Backlog に入りました。足すには、Go で PocketBase を組み込んだ自分のプログラムに WebAuthn の部品を入れ、確かめた後に
+  `apis.RecordAuthResponse` で札を返す道を自分で作ることになります。
+* *メールの確認、パスワードの再設定*: あります。パスワードを再設定したとき、メールアドレスを変えたときは、その人に
+  出した札が全部使えなくなります。
+* *札*: HS256 の JWT です。サーバーは札を覚えません(stateless)。既定の期間は 5 日です。札の署名の鍵は、人ごとの `tokenKey` と
+  コレクションの秘密の値をつないだ物なので、`tokenKey` を作り直すと、その人に出した札が使えなくなります。
+  `authRule`(たとえば `verified = true`)は、札を出すとき(`RecordAuthResponse`)に確かめられます。
+* *回数の制限*: Settings の rate limiter があります。公式は強く勧めています。
+* *superuser の守り*: 使える IP アドレスを決められます(v0.38.0 から)。MFA と OTP を足せます。
+* *記録*: 要求のログがあります。誰が何を変えたかの監査の記録は、説明書にありません。
+
+=== 4.3 ほかの道具に ID を貸せるか
+
+* *OpenID Connect の提供者にはなりません。* 説明書と FAQ にあるのは、外の提供者でサインインする側(OAuth2 の
+  クライアント)だけです。
+* *LDAP の口もありません。*
+* 提供者にするには、Go で組み込んだ自分のプログラムに、OpenID Connect の提供者の部品(たとえば zitadel/oidc。Debian の
+  `golang-github-zitadel-oidc-dev` の説明は、OpenID Foundation の認定を受けた部品だと書いています)を入れ、鍵、同意、ログアウトを
+  自分で作ります。PocketBase は 1.0 の前で Go の API が変わるので、PocketBase と部品の両方の変わり目を、ずっと自分で
+  追うことになります。サインインの確かめを自分で書くことになり、§3 の決まりに合いません。
+* *Forgejo* は、外の OpenID Connect と LDAP でサインインできます。PocketBase はどちらでもないので、Forgejo には別に
+  アカウントが要ります。
+* *ONLYOFFICE Docs と Euro-Office の文書のサーバー*: Euro-Office は、文書のサーバーは単独のアプリではなく、ファイルを
+  置く仕組み(Nextcloud など)が要り、権限と共有はその仕組みが受け持つ、と書いています。ONLYOFFICE Docs の説明書は、
+  要求を、共有の秘密の値で署名した JWT で守る形を書いています。人のサインインが要るのは、ファイルを置く側です。
+  officework と ja-office は手元の機械のアプリで、サインインはありません。
+
+=== 4.4 メール
+
+PocketBase を元にして、Dovecot 2.4 がメールのパスワードを確かめる道を調べました。
+
+[cols="1,3",options="header"]
+|===
+|道 |結果
+|`passdb oauth2` |メールのアプリは、自分で立てた提供者の OAuth2 を使えず、PocketBase はほかのアプリに OAuth2 の札を
+出しません。使えません
+|`passdb sql`(PocketBase の SQLite のファイルを直に読む) |Dovecot は SQLite を読めます(Debian の `dovecot-sqlite`)。
+ただし、Web とメールのパスワードが 1 つになり、機械ごとにできません。動いている PocketBase のファイルを、別の
+プログラムが、PocketBase の持つ表の形のまま読むことになり、1.0 の前の変わり目で壊れえます
+|`passdb checkpassword` |ログインのたびに、自分のプログラムが PocketBase に聞きます。これも 1 人 1 つのパスワードで、
+PocketBase で MFA を入れると、パスワードだけでは通りません
+|`passdb lua` |Debian の `dovecot-auth-lua` があります。`auth_password_verify(request, password)` の中で、自分の道具が書いた
+ファイルの、その人の機械ごとのハッシュを、Dovecot の `password_verify` で 1 つずつ確かめられます。機械ごとにできますが、
+Lua と、PocketBase から写す道具を自分で書きます。PocketBase は、ここではただの表です
+|===
+
+この中で一番安全で簡単なのは `passdb lua` です。確かめるのは Dovecot で、自分で書くのは、ファイルを読む数十行と、写す
+道具です。Postfix の送信は、今と同じく Dovecot に認証を聞くので、変えるのは `sender_login` を道具が作ることだけです。
+
+=== 4.5 1 つのアカウントを止める
+
+PocketBase の利用者に `active` の欄を足し、`authRule` を `active = true` にし、止めるときに `tokenKey` を作り直すと、
+Web のサインインと、出した札が止まります。メールと WireGuard は、自分の道具が、その人の機械ごとのハッシュと
+WireGuard の鍵を消して止めます。同じ日に止めることはできます。
+
+ただし、Forgejo のように PocketBase につなげない道具には、それぞれのアカウントがあり、1 つずつ止めることになります。
+「1 つを止めると全部止まる」には、なりません。
+
+=== 4.6 動かし方
+
+* *Debian*: Debian の部品はありません。実行ファイル 1 つで動き、公式の説明書は systemd で動かす例を出しています。
+* *セキュリティの更新*: Debian からは届きません。作者のサイトの版を、`pocketbase update`(v0.40.6 から作者のサイトから
+  取る)で入れます。知らせを受けるには、作者のサイトで改めて購読します(GitHub の購読は移りません)。Go の直し
+  (net/http、証明書など)も、PocketBase の新しい版で受け取ります。
+* *控え*: `pb_data` を写します。公式は、止めてから写すか、Settings > Backups の ZIP(`pb_data` 全部)を使うよう書いて
+  います。大きなときは `sqlite3 .backup` の例があります。動いている SQLite を rsnapshot でそのまま写すことは、
+  説明書に書かれていません。
+* *メモリ*: 公式の数字はありません。FAQ は、安い VPS で 10 000 を超えるリアルタイムの接続を受けられると書き、
+  説明書は、メモリが少ないときの `GOMEMLIMIT` の例(512MiB)を出しています。
+* *版を上げる*: 1.0 の前なので、changelog を読んでから上げます。
+
+=== 4.7 セキュリティの記録
+
+[cols="2,1,2,2",options="header"]
+|===
+|内容 |重さ |直った版 |知らせと直しの日
+|CVE-2024-38351: パスワードと OAuth2 の両方を入れていると、確かめていないメールアドレスで、他人のアカウントに入れる |中
+|v0.22.14 |どちらも 2024-06-18
+|CVE-2026-44166: OAuth2 の自動のつなぎで、先回りしてアカウントを乗っ取れる |中 |v0.37.4、v0.22.42 |どちらも 2026-04-27
+|CVE-2026-82410: 内部の処理の panic で、サーバーが止まる |高 |v0.39.7、v0.22.48 |どちらも 2026-07-16
+|===
+
+知らせと直した版は同じ日に出ています。届けられた日は書かれていません。報告の受け口はメール(support at pocketbase.io)
+で、作者は、これからの CVE は GitHub とは別の CNA で出すと書いています。
+
+=== 4.8 まとめ
+
+PocketBase は、自分で作るアプリのサインインには合っています(Apple と Google、MFA、札、小さな動かし方)。
+けれども、この仕組みに要る 3 つ(メールのパスワードの元になる、ほかの道具に OpenID Connect か LDAP で ID を貸す、
+パスキー)を、どれも持っていません。足すと、サインインの確かめを自分で書くことになります。GitHub の archived は、
+置き場が移ったためで、それだけで外す理由にはしません。開発者の ID には、使いません。
+
+== 5. ほかの候補と比べる
+
+どれも、公式の説明書、リポジトリ、Debian の部品の一覧で、2026-12-07 に確かめました。「Debian」の欄は、Debian 13 の
+`main` にあるかです(Debian 13.8 の機械の `apt-cache policy` と packages.debian.org で確かめました)。
+
+[cols="2,3,3,2,1,2,2",options="header"]
+|===
+|候補 |メールのアプリ |Web(OpenID Connect)とパスキー、TOTP |Debian |ライセンス |大きさ |版を上げる、控え
+
+|PocketBase
+|口が無い(§4.4)
+|提供者にならない。パスキー無し。TOTP 無し(メールの OTP はある)
+|無い |MIT |公式の数字無し
+|changelog を読んで上げる。`pb_data`
+
+|Kanidm 1.12.2
+|LDAPS の読むだけの口に、1 人 1 つの POSIX のパスワードで bind。アプリごとのパスワードは、公開の説明書に無い
+|提供者になる。パスキー(WebAuthn)と TOTP がある
+|無い(Docker が主) |MPL-2.0 |1 件あたり 64KB ほど
+|1 つ前の小さな版からだけ上げる。`kanidmd` の自動の控え
+
+|Keycloak 26.8.2
+|LDAP の口が無い。外の LDAP から人を取り込む側
+|提供者になる。パスキーと TOTP がある
+|無い |Apache-2.0 |1 つの Pod で 1250 MB(1 万のセッションを含む)
+|確かめていない
+
+|Authentik 2026.11
+|LDAP の口(outpost)で、アプリのパスワードを使える
+|提供者になる。パスキーと TOTP がある
+|無い(Docker Compose、Kubernetes) |MIT と、企業向けの部分は別のライセンス |2 CPU、2 GB 以上。PostgreSQL が要る
+|大きな版を順に上げ、戻せない。PostgreSQL の控え
+
+|Authelia と LLDAP
+|LLDAP の LDAP で bind。アプリのパスワードは説明書に無い
+|Authelia が提供者になる(README は OpenID Connect をまだ beta と書く)。パスキーと TOTP がある
+|どちらも無い(Authelia は自分の APT の置き場がある) |Apache-2.0、GPL-3.0 |公式の数字無し
+|2 つを別々に上げる。LLDAP は SQLite
+
+|OpenLDAP(slapd)と Dex
+|slapd に bind
+|Dex が提供者になる。README に MFA、TOTP、パスキーの記載が無い
+|slapd 2.6.10 はある。Dex は無い(Debian の `dex` は別のプログラム) |OpenLDAP Public License 2.8、Apache-2.0 |公式の数字無し
+|slapd は Debian。`slapcat`
+
+|*OpenLDAP(slapd)と LemonLDAP::NG*
+|slapd に bind。`userPassword` は値を複数持て、slapd は合う値を探すので、機械ごとのパスワードにできる
+|LemonLDAP::NG が提供者になる。パスキーは 2 つ目の要素として使え、パスキーだけのサインインは 2.20.0 からの beta。TOTP がある
+|どちらもある(slapd 2.6.10、lemonldap-ng 2.21.2+ds-1+deb13u4) |OpenLDAP Public License 2.8、GPL-2+ |公式の数字無し
+|Debian の更新(lemonldap-ng には Debian の DSA がある)。`slapcat`
+
+|Dovecot の passwd-file と自分の道具
+|今のまま
+|無い。作ると、サインインの確かめを自分で書く
+|Dovecot はある |- |小さい
+|Debian
+|===
+
+負ける訳:
+
+* *PocketBase*: §4.8 の通り、メールにも、ほかの道具にも ID を貸せず、パスキーもありません。
+* *Kanidm*: 一番よくできていますが、サーバーは Debian に無く、Docker で動かすのが主です。メールは 1 人 1 つの POSIX の
+  パスワードで、機械ごとに止められません。小さな版を 1 つずつ上げる決まりで、11 月だけで 3 つの版が出ています。
+* *Keycloak*: Java で、1 つの Pod に 1250 MB 要り(1 万のセッションを含む)、小さな deb2 に合いません。LDAP の口が無いので、メールには別の
+  ディレクトリが要ります。
+* *Authentik*: 2 GB と PostgreSQL が要り、Docker でしか動きません。企業向けの部分は別のライセンスです。
+* *Authelia と LLDAP*: 2 つとも Debian に無く、機械ごとのメールのパスワードがありません。
+* *OpenLDAP と Dex*: Dex は Debian に無く、パスキーと TOTP を持ちません。
+* *passwd-file と自分の道具*: Web のサインインとパスキーを、自分で書くことになります。
+
+== 6. 選んだ物
+
+*開発者の ID は、Debian の OpenLDAP(slapd)に置き、Web には Debian の LemonLDAP::NG が OpenID Connect の提供者に
+なります。* メールは Dovecot が slapd に bind して確かめ、WireGuard の鍵は道具が slapd のグループに合わせます。
+
+選んだ訳:
+
+* 両方とも Debian 13 の `main` にあり、セキュリティの更新が Debian から届きます。Debian 13 の lemonldap-ng は
+  `trixie-security` から出ています。Debian のセキュリティの記録には、LemonLDAP::NG の 2025 年と 2026 年の CVE と、
+  DSA-6520-1、DSA-6434-1、DSA-5897-1 などの知らせが載っています。
+* メールの機械ごとのパスワードを、自分でプログラムを書かずに持てます。OpenLDAP の説明書は、`userPassword` は値を
+  複数持て、slapd は合う値が見つかるまで値を順に確かめる、と書いています。
+* 止めるのは、slapd の中の 1 か所(グループ)です。Dovecot、LemonLDAP::NG、WireGuard の道具が、同じグループを見ます。
+* Forgejo は、外の OpenID Connect でサインインできます。PocketBase で作ったアプリも、PocketBase の汎用の
+  OpenID Connect の設定で、LemonLDAP::NG から開発者を受けられます。
+
+PocketBase の扱い: 自分で作るアプリの利用者(お客さん、会員)のサインインには、これまで通り PocketBase を使います。
+開発者の ID とは、受け持ちを分けます。
+
+本人があきらめること:
+
+* 実行ファイル 1 つの手軽さ。slapd、LemonLDAP::NG(Perl と FastCGI)、Web サーバーの 3 つを動かします。
+* 慣れている PocketBase の上に、開発者の ID を作ること。
+* パスキーだけのサインインは beta です。安定するまでは「パスワード + パスキー」の形も使います(§10)。
+* LemonLDAP::NG は大きく、CVE も多い物です。Debian の更新を止めずに入れ続けることが前提です。
+* メモリの公式の数字がありません。入れてから deb2 で測ります。
+
+出典は §18 にあります。
+
+== 7. 形
+
+----
+ 開発者の機械 ══WireGuard══▶ deb2
+                               ├─ Dovecot(993)─ bind ─▶ slapd(127.0.0.1:389)
+                               ├─ Postfix(465)─ Dovecot に聞く
+                               └─ Caddy ─▶ LemonLDAP::NG(id.aiseed.dev)─ 読む ─▶ slapd
+ Forgejo、PocketBase のアプリなど ── OpenID Connect ──▶ LemonLDAP::NG
+ ninshou(deb2 の root が打つ道具)── slapd、WireGuard、PocketBase の札、LemonLDAP::NG のセッションを書き替える
+----
+
+* slapd は deb2 の `127.0.0.1` と ldapi だけで待ちます。外にも WireGuard にも開けません。
+* LemonLDAP::NG のサインインの名前は `id.aiseed.dev` にします。外に開くか、WireGuard の中だけにするかは、本人が
+  決めます(§17)。
+* LemonLDAP::NG の portal は、Debian の `lemonldap-ng-fastcgi-server` で動かし、Caddy の後ろに置きます。Debian の部品は、
+  FastCGI のサーバー、uWSGI、Apache のどれかを求めます。Caddy の後ろで動くかは、作る順の 3 で試し、だめなら
+  `127.0.0.1` だけで待つ nginx を間に置きます。
+
+== 8. アカウントとグループ
+
+木の形(`dc=aiseed,dc=dev`):
+
+[cols="2,3",options="header"]
+|===
+|場所 |中身
+|`ou=people` |1 人 1 つ。`uid=<名前>`。objectClass は `inetOrgPerson`
+|`ou=groups` |`groupOfNames`。下の表
+|`ou=services` |道具が読むための ID。`cn=dovecot`、`cn=lemonldap`。どれも読むだけ
+|===
+
+[cols="1,3",options="header"]
+|===
+|グループ |意味
+|`cn=kaihatsu` |*止めるスイッチ。* ここにいる人だけが、メール、Web、WireGuard に入れます
+|`cn=mail` |箱を持つ人。Dovecot の userdb と LMTP が見ます
+|`cn=vpn` |WireGuard の鍵を持てる人
+|`cn=kanri` |道具の管理者(Forgejo の管理者など)。LemonLDAP::NG が `groups` の claim で渡します
+|===
+
+* Dovecot の絞り込みは `memberOf` を使います。`memberOf` を付ける overlay(slapo-memberof か slapo-dynlist。Debian の
+  slapd にはどちらの部品もあります)は、作る順の 1 で、OpenLDAP 2.6 の説明書で選びます。
+* パスワードの決まりは ppolicy の overlay(Debian の slapd に部品があります)で入れ、止めた人には
+  `pwdAccountLockedTime: 000001010000Z`(管理者しか外せない締め出し)を付けます。
+
+== 9. メール
+
+=== 9.1 Dovecot 2.4
+
+Debian の `dovecot-ldap` を足し、`dovecot.conf` の passwd-file の passdb と userdb を、次の形に替えます。設定の名前は
+Dovecot 2.4.1 の説明書と、今の `dovecot.conf`(`passdb passwd-file { passwd_file_path = … }` の書き方)に合わせました。
+入れるときに `doveconf -n` で確かめます。
+
+----
+dovecot_config_version = 2.4.0
+# ...(今の設定はそのまま)
+
+ldap_uris = ldap://127.0.0.1
+ldap_auth_dn = cn=dovecot,ou=services,dc=aiseed,dc=dev
+ldap_auth_dn_password = <秘密の値。リポジトリには書かない>
+ldap_base = ou=people,dc=aiseed,dc=dev
+
+# 人を探してから、その人として bind する。slapd が userPassword の値(機械ごと)を順に確かめる。
+passdb ldap {
+  bind = yes
+  filter = (&(objectClass=inetOrgPerson)(mail=%{user})(memberOf=cn=kaihatsu,ou=groups,dc=aiseed,dc=dev))
+  fields {
+    user = %{ldap:mail}
+  }
+}
+
+# bind で使う接続と分ける(説明書の勧め)。cn=mail にいない人には、LMTP が 550 で断る。
+userdb ldap {
+  ldap_connection_group = userdb
+  filter = (&(objectClass=inetOrgPerson)(mail=%{user})(memberOf=cn=mail,ou=groups,dc=aiseed,dc=dev))
+  iterate_filter = (&(objectClass=inetOrgPerson)(memberOf=cn=mail,ou=groups,dc=aiseed,dc=dev))
+  iterate_fields {
+    user = %{ldap:mail}
+  }
+  fields {
+    uid = vmail
+    gid = vmail
+    home = /var/vmail/%{user | domain}/%{user | username}
+  }
+}
+----
+
+* 人を探してから bind する形にします。DN を組み立てて直に bind する形(`bind_userdn`)では、`filter` が使われず、
+  `kaihatsu` にいるかを確かめられないためです(Dovecot の説明書)。
+* 箱の場所は今と同じです。箱を動かす必要はありません。
+
+=== 9.2 Postfix
+
+送信の認証は、今と同じく Dovecot に聞くので、Postfix の認証の設定は変えません。`/etc/postfix/sender_login`
+(送り主のアドレスと、使ってよい人)は、`ninshou` が slapd の `cn=mail` から作り直し、`postmap` を打ちます。止めた人は、
+Dovecot で認証が通らないので、送れません。
+
+== 10. パスキーと、機械ごとのパスワード
+
+* *Web*: LemonLDAP::NG のパスキーでサインインします。
+** 毎日は、パスキーだけでサインインします(LemonLDAP::NG の「Passkeys」。2.20.0 からの beta)。
+** パスワードの道(LDAP)も portal に置きますが、その道で入った人には、2 つ目の要素としてパスキー(WebAuthn、
+   安定の機能)を必ず求めます。パスワードだけでは、Web に入れません。
+** 初めてのときは、`ninshou` が作る登録用の一時のパスワードでサインインし、その場でパスキーを登録します。登録したら、
+   `ninshou` が一時のパスワードを消します。機械ごとのメールのパスワードは、パスキーを登録した後に作ります。
+** パスキーは、1 人が 2 つ以上(手元の機械と、予備の鍵など)を登録します。
+** TOTP は使いません。フィッシングに強いのはパスキーだからです。
+* *メール*: 機械ごとのパスワードを、`userPassword` の値として 1 つずつ足します。
+** `ninshou` が長い乱数で作り、1 度だけ見せ、ハッシュ(argon2。Debian の slapd に `argon2` の部品があります)だけを
+   slapd に置きます。人が考えたパスワードは使いません。
+** どの値がどの機械の物かは、`ninshou` が deb2 の `/var/lib/ninshou/`(root だけが読める)に書きます。機械をなくしたら、
+   その値だけを消します。ほかの機械は止まりません。
+** 同じパスワードは、Web のパスワードの道でも 1 つ目の要素として通りますが、2 つ目にパスキーを求めるので、それだけでは
+   Web に入れません。
+
+== 11. 人を足す、外す
+
+道具は `ninshou` の 1 つにします(deb2 の root が打つ。Python と、Debian の `ldap-utils` のコマンド)。どの変更も、
+deb2 の記録(journal)に書きます。
+
+足す(`ninshou tasu <名前>`):
+
+. slapd に `uid=<名前>` を作り、`kaihatsu` と、渡す物に合わせて `mail`、`vpn` に入れます。
+. 登録用の一時のパスワードを作り、本人に渡します。本人がパスキーを登録したら、一時のパスワードを消します。
+. 機械ごとのメールのパスワードを作ります(`ninshou mail <名前> <機械>`)。`sender_login` を作り直します。
+. WireGuard の鍵を足します(§12)。
+. 箱の場所(`/var/vmail/aiseed.dev/<名前>`)は、Dovecot が初めて受けたときに作ります。
+
+外す(`ninshou tomeru <名前>`)。次を、1 度に、同じ日に済ませます。
+
+. `kaihatsu` から外します。この時から、メールの認証、Web のサインイン、新しい WireGuard の設定が通りません。
+. `pwdAccountLockedTime: 000001010000Z` を付け、`userPassword` の値を全部消します。
+. LemonLDAP::NG のその人のセッションを消します(`lemonldap-ng-sessions`)。
+. その人の WireGuard の鍵を、動いている `wg0` から外し(`wg set wg0 peer <公開鍵> remove`)、`wg0.conf` からも消します。
+. PocketBase で作ったアプリに、その人の利用者があれば、`tokenKey` を作り直して、出した札を使えなくします。
+  PocketBase の札は既定で 5 日使えるので、これを抜かすと、その間アプリに入れます。
+. Forgejo などの道具は、LemonLDAP::NG を通らないと入れないので、新しいサインインはできません。道具の中で続いている
+  セッションの長さは、道具ごとに短くしておきます。
+. 最後に、`doveadm auth test`、Web のサインイン、`wg show wg0` で、止まったことを確かめます。
+
+箱と、その人宛てのメールをどうするかは、本人が決めます(§17)。
+
+== 12. WireGuard の鍵
+
+* 鍵の持ち主は、deb2 の `/etc/wireguard/wg0.conf` の `[Peer]` の前の行に、`# <名前> <機械>` と書きます。WireGuard の
+  番地は、今の形(`10.77.0.0/24`、deb2 が `.1`)の中で、機械ごとに 1 つずつ割り当てます。
+* 足すのも外すのも `ninshou` がします。足すときは `wg0.conf` に書いてから `wg syncconf` で、動いている `wg0` を、
+  つながっている相手を切らずに合わせます。
+* 秘密鍵は、それぞれの機械で作り、deb2 には公開鍵だけを置きます。
+* `ninshou` は毎晩、`wg0.conf` の相手が全員 `vpn` と `kaihatsu` にいるかを確かめ、いない人がいれば、外して知らせます。
+
+== 13. 人について持つこと
+
+[cols="1,3",options="header"]
+|===
+|持つ |中身
+|slapd |`uid`(英数字の呼び名)、`cn` と `sn`(`inetOrgPerson` が必ず求める。どちらも呼び名を入れる)、`mail`
+(`<名前>@aiseed.dev`)、機械ごとのパスワードのハッシュ、グループ
+|LemonLDAP::NG |パスキーの公開鍵、サインインの履歴(persistent sessions に置かれます)
+|deb2 の `/var/lib/ninshou/` |どのハッシュがどの機械の物か、作った日
+|WireGuard |公開鍵、番地、機械の名前
+|===
+
+持たない物: 氏名、住所、電話、生年月日、個人番号。Red Team Access の身元の調査に要る物は、この仕組みに置きません。
+どれを持つかは、本人が決めます(§17)。
+
+== 14. 控え
+
+link:../../hikae/[メールの控え] の rsnapshot が、夜ごとに deb2 から読むだけで取りに行きます。控えの盤は暗号化しないので、
+秘密の値は置かない決まりです。そこで、deb2 で、毎晩 2 時 30 分に、秘密の値を外した写しを 1 か所に作ります
+(`ninshou-hikae.timer`。rsnapshot の 3 時より前)。
+
+[cols="2,3",options="header"]
+|===
+|`/var/backups/ninshou/` に作る物 |中身
+|`ldap-config.ldif` |`slapcat -n 0`(cn=config)。管理者のパスワード(`olcRootPW`)を置かない形にする
+|`ldap-data.ldif` |`slapcat -n 1` から `userPassword` を外した物。OpenLDAP の説明書は、back-mdb なら slapd を止めずに
+`slapcat` を打てると書いています
+|`lemonldap-psessions/` |パスキーの公開鍵。置き場は、入れたときに確かめる
+|`wg-peers.txt` |`wg0.conf` から `PrivateKey` を外した物
+|===
+
+写さない物: パスワードのハッシュ(戻したら、機械ごとのパスワードを作り直す)、LemonLDAP::NG の設定の秘密の値(OpenID
+Connect の署名の鍵、道具ごとの client secret。作り直して、道具に入れ直す)、WireGuard の deb2 の秘密鍵。
+
+`kanri/hikae/utsusu.txt` に足す行(この設計書では書き替えません):
+
+----
+deb2 <deb2 の番地> /var/backups/ninshou/
+----
+
+足したら、`python3 kanri/hikae/tsukuru.py` で `rsnapshot.conf` を作り直します。
+
+== 15. 作る順
+
+メールを止めずに移ります。
+
+. *slapd を入れる。* `slapd`、`ldap-utils` を入れ、`127.0.0.1` と ldapi だけで待たせます。木、グループ、`ou=services`、
+  ppolicy、`memberOf`、argon2 の部品を入れます。slapd が読めるハッシュの作り方を、ここで確かめます。
+. *今のメールの人を slapd に入れる。* `/etc/dovecot/users` の全員を、同じ `mail` で作り、`kaihatsu` と `mail` に入れます。
+  パスワードは、まだ入れません。
+. *LemonLDAP::NG を入れる。* `id.aiseed.dev` を Caddy の後ろに置き、全員がパスキーを登録します。
+. *Dovecot に LDAP を足す(切り替え 1)。* passdb を「`ldap` の後に今の `passwd-file`」の 2 つにし、userdb を `ldap`
+  だけにします。Dovecot は、前の passdb で合わなければ次を試します(`passdb_result_failure` の既定は `continue`)。
+  userdb の中身(箱の場所)は今と同じで、全員が slapd にいるので、`doveadm user` で全員を確かめてから読み込み直します。
+  この時、古いパスワードも新しいパスワードも通ります。
+. *機械ごとに替える。* 1 台ずつ、`ninshou mail` で新しいパスワードを作り、メールのアプリに入れ直します。
+. *passwd-file を外す(切り替え 2)。* 全部の機械が替わったら、passdb の `passwd-file` を外し、`/etc/dovecot/users` を
+  消します。
+. *WireGuard の持ち主を書く。* 今の `[Peer]` に `# <名前> <機械>` を足し、`vpn` に入れます。
+. *道具をつなぐ。* Forgejo などを、LemonLDAP::NG の OpenID Connect の相手として足します。PocketBase のアプリは、
+  汎用の `oidc` に `jwksURL` を入れて足します。
+. *止める練習をする。* 架空の人を作って全部を渡し、`ninshou tomeru` で、メール、Web、WireGuard、PocketBase の札が
+  止まることを確かめます。
+. *控えを足す。* `ninshou-hikae.timer` を入れ、`utsusu.txt` に §14 の行を足します。
+
+== 16. ファイル
+
+まだ作っていません。作る物は、`ninshou`(道具)、`ninshou-hikae.service` と `.timer`、slapd の木とグループの LDIF、
+Dovecot の設定の差分、LemonLDAP::NG の設定の手順です。作ったら、`docs/manual.adoc` に、足す、外す、機械をなくした、
+戻す、を書きます。
+
+== 17. 本人が決めること
+
+. *開発者のアカウントで渡す物。*
+** 箱: 渡すと、`mail` に入れ、機械ごとのパスワードを作ります。渡さないと、Dovecot と Postfix に関わりません。
+** Web のサインイン: 渡さない人は、`kaihatsu` にいても LemonLDAP::NG の道具に入れないよう、道具ごとに `groups` で
+   絞ります。
+** WireGuard の鍵: 渡すと、その人の機械が deb2 の 993 と 465 に届きます。組織が管理する機械にだけ渡すかも決めます
+   (Red Team Access の「組織が管理する機械」に関わります)。
+** digitaldoor の Wallet の札: 渡すと、`kaihatsu` から外したときに、札も止める手順を §11 に足します。渡さないと、
+   この仕組みと digitaldoor は別々のままです。
+. *作り方。*
+** 代表が 1 人ずつ作る: 申し込みの画面が要らず、外に開く口が増えません。代表の手が要ります。
+** 申し込んで、承認する: 申し込みの画面(moushikomi の形)が要り、申し込んだ人の識別情報を受け取ることになり、外に開く
+   口が 1 つ増えます。承認するまでは、どのグループにも入れません。
+. *持つ識別情報。*
+** 呼び名だけ(§13): 止めたり足したりするのに足ります。誰の物かは、代表が別に分かっている前提です。
+** 氏名も持つ: メールの差出人の名前や、道具の表示に使えます。slapd と控えに氏名が入ります。
+** 身元の調査の書類: この仕組みには置かない前提です。置くなら、置き場と消す日を決めます。
+. *サインインの画面を外に開くか。*
+** WireGuard の中だけ: 外から LemonLDAP::NG を狙われません。WireGuard の無い機械からは、Web の道具に入れません。
+** 外に開く: どこからでも入れます。LemonLDAP::NG の更新を、出た日に入れることが前提になります。
+. *止めた人の箱とメール。*
+** すぐ断る: `mail` から外し、その人宛ては LMTP が 550 で断ります。
+** 代表に回す: Postfix の `virtual` で、その人宛てを代表に送ります。
+** 箱を何日持つか: 消す日を決め、`/var/vmail` から消します(控えには、rsnapshot が持つ日数の分だけ写しがあります)。
+
+== 18. 出典
+
+どれも 2026-12-07 に確かめました。
+
+* PocketBase: 説明書 https://pocketbase.io/docs/ (v0.43.0)、「Authentication」 https://pocketbase.io/docs/authentication/ 、
+  「Going to production」 https://pocketbase.io/docs/going-to-production/ 、「API Records」 https://pocketbase.io/docs/api-records/ 、
+  「Routing」 https://pocketbase.io/docs/go-routing/ 、FAQ https://pocketbase.io/faq/ 、GitHub https://github.com/pocketbase/pocketbase
+  (archived、MIT)、移った訳 https://github.com/pocketbase/pocketbase/issues/7841 、パスキーの Issue
+  https://github.com/pocketbase/pocketbase/issues/6800 、新しい置き場 https://ganigeorgiev.com/pocketbase/pocketbase 、changelog
+  (新しい置き場の `CHANGELOG.md`)、版と日 https://proxy.golang.org/ganigeorgiev.com/pocketbase/@v/list と
+  `@v/<版>.info`、認証の既定の値 https://raw.githubusercontent.com/pocketbase/pocketbase/v0.40.6/core/collection_model_auth_options.go 、
+  札 https://raw.githubusercontent.com/pocketbase/pocketbase/v0.40.6/core/record_model_auth.go 、
+  https://raw.githubusercontent.com/pocketbase/pocketbase/v0.40.6/core/record_tokens.go と
+  https://raw.githubusercontent.com/pocketbase/pocketbase/v0.40.6/apis/record_helpers.go 、汎用の OpenID Connect
+  https://raw.githubusercontent.com/pocketbase/pocketbase/v0.40.6/tools/auth/oidc.go 、セキュリティの知らせ
+  https://github.com/pocketbase/pocketbase/security (GHSA-m93w-4fxv-r35v、GHSA-pq7p-mc74-g65w、GHSA-84vh-m24q-wjjx)
+* Kanidm: https://github.com/kanidm/kanidm (MPL-2.0)、版 https://github.com/kanidm/kanidm/releases 、説明書
+  https://kanidm.github.io/kanidm/stable/print.html 、LDAP https://kanidm.github.io/kanidm/stable/integrations/ldap.html
+* Keycloak: https://github.com/keycloak/keycloak (Apache-2.0)、https://www.keycloak.org/downloads 、
+  https://www.keycloak.org/docs/latest/server_admin/index.html 、
+  https://www.keycloak.org/high-availability/multi-cluster/concepts-memory-and-cpu-sizing
+* Authentik: https://github.com/goauthentik/authentik 、https://docs.goauthentik.io/install-config/install/docker-compose/ 、
+  https://docs.goauthentik.io/add-secure-apps/providers/ldap/ 、https://docs.goauthentik.io/install-config/upgrade/
+* Authelia: https://github.com/authelia/authelia (Apache-2.0)、https://www.authelia.com/configuration/second-factor/webauthn/ 。
+  LLDAP: https://github.com/lldap/lldap (GPL-3.0)
+* Dex: https://github.com/dexidp/dex (Apache-2.0)
+* OpenLDAP: 説明書 2.6「Security Considerations」(userPassword の値を順に確かめる)
+  https://www.openldap.org/doc/admin26/security.html 、「Maintenance」(slapcat)
+  https://www.openldap.org/doc/admin26/maintenance.html 、slapo-ppolicy(5)
+  https://www.openldap.org/software/man.cgi?query=slapo-ppolicy&sektion=5&manpath=OpenLDAP+2.6-Release 、ライセンス
+  https://www.openldap.org/software/release/license.html 、Debian の部品の中身 https://packages.debian.org/trixie/amd64/slapd/filelist
+* LemonLDAP::NG: OpenID Connect の提供者 https://lemonldap-ng.org/documentation/latest/idpopenidconnect.html 、パスキー
+  https://lemonldap-ng.org/documentation/latest/authwebauthn.html 、WebAuthn の 2 つ目の要素
+  https://lemonldap-ng.org/documentation/latest/webauthn2f.html 、TOTP https://lemonldap-ng.org/documentation/latest/totp2f.html 、
+  LDAP https://lemonldap-ng.org/documentation/latest/authldap.html 、セッション
+  https://lemonldap-ng.org/documentation/latest/sessions.html 、Debian のライセンス
+  https://sources.debian.org/src/lemonldap-ng/2.21.2%2Bds-1%2Bdeb13u4/debian/copyright/ 、Debian のセキュリティの記録
+  https://security-tracker.debian.org/tracker/source-package/lemonldap-ng
+* Dovecot 2.4.1: LDAP https://doc.dovecot.org/2.4.1/core/config/auth/databases/ldap.html 、設定の一覧
+  https://doc.dovecot.org/2.4.1/core/summaries/settings.html 、passdb の順 https://doc.dovecot.org/2.4.1/core/config/auth/passdb.html 、
+  SQL https://doc.dovecot.org/2.4.1/core/config/auth/databases/sql.html 、Lua https://doc.dovecot.org/2.4.1/core/config/auth/databases/lua.html 、
+  パスワードの形 https://doc.dovecot.org/2.4.1/core/config/auth/schemes.html
+* ONLYOFFICE Docs の JWT https://api.onlyoffice.com/docs/docs-api/additional-api/signature/ 、Euro-Office https://github.com/Euro-Office
+* Forgejo のサインイン https://forgejo.org/docs/latest/user/authentication/ (検索の結果で確かめた)
+* WireGuard wg(8) https://git.zx2c4.com/wireguard-tools/about/src/man/wg.8
+* Debian 13 の部品: slapd 2.6.10+dfsg-1、lemonldap-ng 2.21.2+ds-1+deb13u4、dovecot-ldap と dovecot-auth-lua と dovecot-sqlite
+  1:2.4.1+dfsg1-6+deb13u7(https://packages.debian.org/trixie/ の各部品)、zitadel/oidc の部品
+  https://packages.debian.org/trixie/golang-github-zitadel-oidc-dev 。kanidm、keycloak、
+  authentik、authelia、lldap は Debian 13 に無い
