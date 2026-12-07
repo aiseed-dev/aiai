@@ -6,6 +6,7 @@ a fake Gemini.
 
     python tameshi/test_server.py
 """
+import datetime
 import io
 import json
 import os
@@ -14,6 +15,7 @@ import tempfile
 import time
 import unittest
 import zipfile
+import zoneinfo
 
 from fastapi.testclient import TestClient
 
@@ -485,27 +487,48 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((kaizen["kind"], kaizen["said"]), ("kaizen", "表の並びが毎回ずれます"))
         self.assertEqual((job["kind"], job["status"], job["note"], job["materials"]), ("sekkei", "done", "店の在庫", ["SKILL.md"]))
         self.assertEqual(sorted(job["results"]), ["docs/design.adoc", "docs/kakunin.adoc", "docs/manual.adoc"])
-        self.assertEqual(len({chat["who"], kaizen["who"], job["who"]}), 1)  # one person, one number
+        self.assertFalse(any("who" in x for x in (chat, kaizen, job)))  # nothing tells who wrote it
         with open(os.path.join(self.tmp.name, "kiroku", sorted(os.listdir(os.path.join(self.tmp.name, "kiroku")))[-1]), encoding="utf-8") as f:
             text = f.read()
         self.assertNotIn(self.id_of("u1"), text)  # not the ID of the sign-in
         self.assertNotIn("u1", text)
-        self.assertNotEqual(self.kiroku_who(self.person("u2")), chat["who"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "kiroku", ".salt")))
+        # the turns of one dialogue have one number, made from its first message; another dialogue has another
+        self.c.post("/api/chat", json={"guide": "rireki", "messages": [
+            {"role": "user", "text": "毎朝、同じ表を作っています"}, {"role": "model", "text": "答え #1"},
+            {"role": "user", "text": "表は 3 つです"}]}, headers=h)
+        self.chat(self.person("u2"), text="ほかの話です")
+        second, other = self.kiroku()[-2:]
+        self.assertEqual((second["turn"], second["dialogue"]), (2, chat["dialogue"]))
+        self.assertNotEqual(other["dialogue"], chat["dialogue"])
 
-    def kiroku_who(self, h):
-        self.chat(h)
-        return self.kiroku()[-1]["who"]
+    def test_the_test_account_is_marked_in_the_record(self):
+        self.chat(self.reviewer())
+        self.assertTrue(self.kiroku()[-1]["test"])
+        self.chat(self.person("u1"))
+        self.assertNotIn("test", self.kiroku()[-1])
 
-    def test_the_record_is_kept_90_days_or_not_at_all(self):
+    def test_the_counts_of_uses_are_kept_7_days(self):
+        self.chat(self.person("u1"))
+        self.app.state.db.run("INSERT INTO uses VALUES ('2000-01-01', 'local', 'id-old', 'chat', 3)")
+        self.restart(run=lambda fn: fn())
+        self.chat(self.person("u2"))  # a call that signs in purges
+        days = {r["day"] for r in self.app.state.db.all("SELECT day FROM uses")}
+        self.assertNotIn("2000-01-01", days)
+        self.assertTrue(days)
+
+    def test_the_record_is_kept_30_days_or_not_at_all(self):
         h = self.person("u1")
         self.chat(h)
         folder = os.path.join(self.tmp.name, "kiroku")
-        for name in ("2000-01-01.jsonl", "2999-01-01.jsonl"):
+        today = datetime.datetime.now(zoneinfo.ZoneInfo("Asia/Tokyo")).date()
+        old, kept = [(today - datetime.timedelta(days=d)).isoformat() + ".jsonl" for d in (31, 29)]
+        for name in (old, kept):
             open(os.path.join(folder, name), "w").close()
         self.restart(run=lambda fn: fn())
         self.c.get("/api/info")
         self.chat(self.person("u2"))  # a call that signs in purges the old files
-        self.assertEqual(sorted(n for n in os.listdir(folder) if n.startswith(("2000", "2999"))), ["2999-01-01.jsonl"])
+        self.assertEqual((os.path.exists(os.path.join(folder, old)), os.path.exists(os.path.join(folder, kept))), (False, True))
         before = len(self.kiroku())
         self.restart(env={"TAMESHI_KIROKU_DAYS": "0"}, run=lambda fn: fn())
         self.chat(self.person("u3"))

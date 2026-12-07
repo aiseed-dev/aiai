@@ -17,9 +17,10 @@ a person is for their own AI subscription, not for this site. One test
 account for the reviewers signs in the same way. Each person has a number of uses a day, and everyone
 together has a number of Gemini calls a day, so the site is not used up.
 What people write, Gemini's answers and the results of the jobs are kept
-in a record (TAMESHI_KIROKU), for the owner to have Gemini read and improve
-aiai from: one JSON line each, with a number for the person in place of the
-ID or e-mail address. Settings come from environment variables, so no secret is in
+in a record (TAMESHI_KIROKU) for 30 days, for the owner to have Gemini read
+and improve aiai from: one JSON line each, with nothing that tells who wrote
+it (a dialogue is told from another by a number made from its first
+message). The counts of uses are kept for 7 days. Settings come from environment variables, so no secret is in
 the repository:
 
     BASE_URL, RETURN_URLS   as in moushikomi/server.py
@@ -42,7 +43,7 @@ the repository:
                             sample results the reviewers look at
     TAMESHI_KIROKU          the folder of the record (default kiroku/ next to DB), one file a day,
                             <YYYY-MM-DD>.jsonl
-    TAMESHI_KIROKU_DAYS     the days a file of the record is kept (default 90); 0 keeps no record
+    TAMESHI_KIROKU_DAYS     the days a file of the record is kept (default 30); 0 keeps no record
 
 A job that stops is not counted against the person: the count of its day is given back.
 
@@ -216,16 +217,13 @@ def create_app(env=None, model=None, run=None):
     approved_path = env.get("TAMESHI_APPROVED") or os.path.join(os.path.dirname(db_path), "approved.txt")
     jobs_dir = env.get("TAMESHI_JOBS") or os.path.join(os.path.dirname(os.path.abspath(env.get("DB") or os.path.join(HERE, "tameshi.db"))), "jobs")
     kiroku_dir = env.get("TAMESHI_KIROKU") or os.path.join(os.path.dirname(db_path), "kiroku")
-    kiroku_days = int(env.get("TAMESHI_KIROKU_DAYS", "90"))
+    kiroku_days = int(env.get("TAMESHI_KIROKU_DAYS", "30"))
     kiroku_lock = threading.Lock()
     if kiroku_days > 0:
         os.makedirs(kiroku_dir, mode=0o700, exist_ok=True)
-        salt_path = os.path.join(kiroku_dir, ".salt")
-        if not os.path.exists(salt_path):
-            with open(os.open(salt_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
-                f.write(secrets.token_hex(16))
-        with open(salt_path) as f:
-            salt = f.read().strip()
+        # the number for each person that an earlier version kept: nothing reads it any more
+        if os.path.exists(os.path.join(kiroku_dir, ".salt")):
+            os.remove(os.path.join(kiroku_dir, ".salt"))
     slots = threading.BoundedSemaphore(2)  # jobs that call Gemini at the same time
 
     def start_thread(fn):
@@ -240,19 +238,14 @@ def create_app(env=None, model=None, run=None):
     def today():
         return datetime.datetime.now(tz).date().isoformat()
 
-    def who(s):
-        """The person's number in the record: the same for the same person, and not their ID or e-mail address."""
-        if s["provider"] == "test":
-            return "test"
-        return hashlib.sha256(f"{salt}:{s['provider']}:{s['sub']}".encode()).hexdigest()[:12]
-
     def keep(s, kind, **what):
-        """Adds one line to the record of the day, for the owner to improve aiai from."""
+        """Adds one line to the record of the day, for the owner to improve aiai from. Nothing in it tells who
+        wrote it; the reviewers' test account is marked, so that its tries can be left out."""
         if kiroku_days <= 0:
             return
         now = datetime.datetime.now(tz)
-        line = json.dumps({"time": now.isoformat(timespec="seconds"), "who": who(s), "kind": kind, **what},
-                          ensure_ascii=False)
+        line = json.dumps({"time": now.isoformat(timespec="seconds"), "kind": kind, **what,
+                           **({"test": True} if s["provider"] == "test" else {})}, ensure_ascii=False)
         path = os.path.join(kiroku_dir, now.date().isoformat() + ".jsonl")
         with kiroku_lock, open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as f:
             f.write(line + "\n")
@@ -294,6 +287,7 @@ def create_app(env=None, model=None, run=None):
             for row in db.all("SELECT id FROM jobs WHERE (provider != 'test' AND created < ?) OR (provider = 'test' AND created < ?)",
                               (t - JOB_DAYS * 86400, t - test_keep_days * 86400)):
                 remove_job(row["id"])
+            db.run("DELETE FROM uses WHERE day < ?", ((datetime.datetime.now(tz).date() - datetime.timedelta(days=7)).isoformat(),))
             if kiroku_days > 0:
                 oldest = (datetime.datetime.now(tz).date() - datetime.timedelta(days=kiroku_days)).isoformat()
                 for name in os.listdir(kiroku_dir):
@@ -589,7 +583,9 @@ def create_app(env=None, model=None, run=None):
             text, _ = ask(contents, system=system)
         except gemini.GeminiError as e:
             raise HTTPException(502, str(e))
-        keep(s, kind, guide=guide, turn=sum(c["role"] == "user" for c in contents), said=contents[-1]["text"], answer=text)
+        first = next(c["text"] for c in contents if c["role"] == "user")
+        keep(s, kind, guide=guide, dialogue=hashlib.sha256(first.encode()).hexdigest()[:12],
+             turn=sum(c["role"] == "user" for c in contents), said=contents[-1]["text"], answer=text)
         return {"text": text, "left": left}
 
     @app.post("/api/chat")
