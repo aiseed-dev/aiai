@@ -189,7 +189,8 @@ nat descriptor masquerade static <NAT の番号> <空いている番号> <deb2 �
 ip filter <空いているフィルターの番号> pass * <deb2 の番地> udp * 51820
 ----
 
-足したフィルターの番号を、外の口の `ip <外の口> secure filter in` の並びに入れます(`dynamic` の前)。
+足したフィルターの番号を、外の口の `secure filter in` の並びの先頭に入れます。PPPoE でつないでいれば、`pp select <番号>` の
+中の `ip pp secure filter in` です。このコマンドは並びを丸ごと置き替えるので、今の番号を全部付けて、行ごと打ち直します。
 
 出典: ヤマハ「静的 IP マスカレードエントリの設定」 https://www.rtpro.yamaha.co.jp/RT/manual/rt-common/nat/nat_descriptor_masquerade_static.html (RTX830 で使える。2026-12-07 に確かめた)
 
@@ -222,7 +223,16 @@ sudo systemctl enable --now wg-quick@wg0
 sudo unbound-checkconf && sudo systemctl restart unbound
 ----
 
-deb2 の防火壁で入る口を絞っていれば、UDP 51820 と、`wg0` からの 53 を通します。
+deb2 の防火壁(ufw)は、993 と 465 を家の網からだけ通しています。WireGuard の中から来る番地(`10.77.0.0/24`)は
+家の網ではないので、`wg0` から入る物を別に通します。
+
+[source,bash]
+----
+sudo ufw allow 51820/udp
+sudo ufw allow in on wg0 to any port 53
+sudo ufw allow in on wg0 to any port 993 proto tcp
+sudo ufw allow in on wg0 to any port 465 proto tcp
+----
 
 === 8.3 スマートフォンと Mac
 
