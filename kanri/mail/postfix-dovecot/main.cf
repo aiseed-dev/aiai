@@ -1,0 +1,53 @@
+# Postfix on deb2. Replaces /etc/postfix/main.cf. Debian 13, postfix 3.10.13.
+# Checked with postconf on 2026-12-02.
+# Takes mail from our own machines (port 465, with authentication) and sends it
+# straight to the recipient's MX. Mail for aiseed.dev goes to Dovecot.
+# Mail from outside is not taken here (Cloudflare takes it; port 25 is closed in master.cf).
+compatibility_level = 3.10
+myhostname = mail.aiseed.dev
+mydomain = aiseed.dev
+myorigin = $mydomain
+mydestination =
+mynetworks = 127.0.0.0/8
+inet_interfaces = all
+inet_protocols = ipv4
+
+# The mailboxes of aiseed.dev are in Dovecot (LMTP). postmaster, root and abuse are aliases (virtual).
+virtual_mailbox_domains = aiseed.dev
+virtual_transport = lmtp:inet:127.0.0.1:24
+virtual_alias_maps = hash:/etc/postfix/virtual
+
+# Only root may use the sendmail command on deb2 (the default is everyone).
+# Without this, a broken service on deb2 could send mail as aiseed.dev, with our DKIM signature.
+authorized_submit_users = root
+
+# The name we give when sending: the reverse name of the home's fixed address
+# (forward and reverse lookups must agree).
+smtp_helo_name = <家の固定の番地の逆引きの名前>
+smtp_tls_security_level = may
+smtp_tls_loglevel = 1
+
+# Port 465 (submissions in master.cf)
+smtpd_tls_cert_file = /etc/letsencrypt/live/mail.aiseed.dev/fullchain.pem
+smtpd_tls_key_file = /etc/letsencrypt/live/mail.aiseed.dev/privkey.pem
+smtpd_tls_security_level = encrypt
+smtpd_tls_mandatory_protocols = >=TLSv1.2
+smtpd_tls_protocols = >=TLSv1.2
+smtpd_sasl_type = dovecot
+smtpd_sasl_path = private/auth
+smtpd_sasl_auth_enable = no
+# An authenticated user may send only from their own address
+smtpd_sender_login_maps = hash:/etc/postfix/sender_login
+smtpd_relay_restrictions = permit_sasl_authenticated, reject
+smtpd_recipient_restrictions = permit_sasl_authenticated, reject
+
+# DKIM signing (OpenDKIM). If OpenDKIM is down, mail waits instead of going out unsigned.
+smtpd_milters = inet:127.0.0.1:8891
+non_smtpd_milters = $smtpd_milters
+milter_default_action = tempfail
+
+message_size_limit = 26214400
+biff = no
+append_dot_mydomain = no
+alias_maps =
+alias_database =

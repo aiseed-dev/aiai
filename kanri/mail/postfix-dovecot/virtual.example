@@ -1,0 +1,4 @@
+# /etc/postfix/virtual: aliases of aiseed.dev. After a change: postmap /etc/postfix/virtual
+postmaster@aiseed.dev    <名前>@aiseed.dev
+root@aiseed.dev          <名前>@aiseed.dev
+abuse@aiseed.dev         <名前>@aiseed.dev

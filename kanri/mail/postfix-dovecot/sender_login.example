@@ -1,0 +1,3 @@
+# /etc/postfix/sender_login: the sender address, and the user (Dovecot user name) allowed to use it.
+# Write one line per user. After a change: postmap /etc/postfix/sender_login
+<名前>@aiseed.dev    <名前>@aiseed.dev

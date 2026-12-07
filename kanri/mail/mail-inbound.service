@@ -1,0 +1,21 @@
+[Unit]
+Description=mail-inbound: hand mail from Cloudflare to Dovecot
+After=network-online.target dovecot.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/sbin/mail-inbound
+User=mail-inbound
+Group=mail-inbound
+# the token shared with the Worker; only this service can read the copy systemd hands over
+LoadCredential=token:/etc/mail-inbound/token
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

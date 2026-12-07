@@ -1,0 +1,20 @@
+# aiseed.dev のメールサーバー
+
+aiseed.dev のメールを、家の deb2 の Postfix と Dovecot で持ちます。外からのメールは Cloudflare の Email Routing が受け、
+Worker が deb2 の受け口に渡します。送るのは deb2 から直接です。
+
+- [設計書](docs/design.adoc): 形、名前、用意する物、順、設定
+- [マニュアル](docs/manual.adoc): 動いているかを見る、届かないとき、送れないとき、利用者、名前の記録、証明書
+- 箱の控えは、[メールの控え](../hikae/)が夜ごとに取ります
+
+| ファイル | deb2 で置く所 |
+|---|---|
+| [postfix-dovecot/dovecot.conf](postfix-dovecot/dovecot.conf) | `/etc/dovecot/dovecot.conf` |
+| [postfix-dovecot/main.cf](postfix-dovecot/main.cf) | `/etc/postfix/main.cf`(`<家の固定の番地の逆引きの名前>` を替える) |
+| [postfix-dovecot/master-cf.sh](postfix-dovecot/master-cf.sh) | 置かない。1 度打って `/etc/postfix/master.cf` を替える |
+| [postfix-dovecot/opendkim.conf](postfix-dovecot/opendkim.conf) | `/etc/opendkim.conf` |
+| [postfix-dovecot/sender_login.example](postfix-dovecot/sender_login.example) | `/etc/postfix/sender_login`(`<名前>` を替え、`postmap` を打つ) |
+| [postfix-dovecot/virtual.example](postfix-dovecot/virtual.example) | `/etc/postfix/virtual`(同じ) |
+| [mail-inbound](mail-inbound) | `/usr/local/sbin/mail-inbound`。Worker から届いたメールを Dovecot に LMTP で渡す受け口。標準ライブラリだけ |
+| [mail-inbound.service](mail-inbound.service) | `/etc/systemd/system/` |
+| [worker.js](worker.js) | Cloudflare の Email Worker(deb2 には置かない) |

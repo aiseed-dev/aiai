@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Hands mail that the Cloudflare Email Worker posts to Dovecot on deb2, over LMTP.
+
+systemd runs it on deb2 (mail-inbound.service). It listens on 127.0.0.1:8025 only.
+From outside, mail reaches /inbound through Caddy's mail-in.aiseed.dev (behind Cloudflare).
+
+The outcome goes back in the response header X-Mail-Inbound; the Worker looks at this header only.
+  delivered          handed over (204)
+  unknown-recipient  no such recipient (the Worker refuses the sender permanently)
+  rejected           Dovecot refused the sender or the body permanently (refused permanently as well)
+  (none)             everything else: wrong token, Dovecot down, a temporary refusal, and so on.
+                     The Worker fails, and the sending server tries again later
+Only the standard library is used.
+"""
+import hmac
+import os
+import smtplib
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+LISTEN = ("127.0.0.1", int(os.environ.get("LISTEN_PORT", "8025")))
+LMTP = ("127.0.0.1", int(os.environ.get("LMTP_PORT", "24")))  # changed only for tests
+MAX_BYTES = 26 * 1024 * 1024  # Cloudflare takes up to 25 MiB
+BAD_CHARS = set(" <>\t\r\n\x00")
+
+with open(os.path.join(os.environ["CREDENTIALS_DIRECTORY"], "token")) as f:
+    EXPECTED = ("Bearer " + f.read().strip()).encode()
+
+
+def address(value):
+    """Checks the shape of a sender or recipient. None if it holds spaces, <, > or control characters."""
+    if any(c in BAD_CHARS or ord(c) < 0x20 for c in value):
+        return None
+    return value
+
+
+def log(text):
+    print(text, file=sys.stderr, flush=True)  # never the recipient or the sender
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        try:
+            self.handle_inbound()
+        except Exception as e:  # always answer
+            log(f"受け口の中の誤り: {type(e).__name__}")
+            try:
+                self.reply(503, None)
+            except Exception:
+                pass
+
+    def handle_inbound(self):
+        if self.path != "/inbound":
+            return self.reply(404, None)
+        if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), EXPECTED):
+            return self.reply(403, None)
+        try:
+            size = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return self.reply(411, None)
+        if size <= 0 or size > MAX_BYTES:
+            return self.reply(413, "rejected")
+        mail_from = address(self.headers.get("X-Mail-From", ""))
+        rcpt = address(self.headers.get("X-Rcpt-To", ""))
+        if mail_from is None or not rcpt:
+            return self.reply(400, "rejected")
+        raw = self.rfile.read(size)
+        if len(raw) != size:
+            return self.reply(400, None)
+        options = [] if (mail_from + rcpt).isascii() else ["SMTPUTF8"]
+        try:
+            with smtplib.LMTP(*LMTP, timeout=60) as s:
+                s.sendmail(mail_from, [rcpt], raw, mail_options=options)
+        except smtplib.SMTPRecipientsRefused as e:
+            code = next(iter(e.recipients.values()))[0]
+            return self.permanent_or_later(code, "unknown-recipient", "宛先")
+        except smtplib.SMTPSenderRefused as e:
+            return self.permanent_or_later(e.smtp_code, "rejected", "送り主")
+        except smtplib.SMTPDataError as e:
+            return self.permanent_or_later(e.smtp_code, "rejected", "本文")
+        except smtplib.SMTPNotSupportedError:
+            log("Dovecot が SMTPUTF8 を受けない")
+            return self.reply(400, "rejected")
+        except (OSError, smtplib.SMTPException) as e:
+            log(f"Dovecot に渡せない: {type(e).__name__}")
+            return self.reply(503, None)
+        log(f"渡した: {size} バイト")
+        self.reply(204, "delivered")
+
+    def permanent_or_later(self, code, outcome, what):
+        if 500 <= code < 600:
+            log(f"Dovecot が{what}を断った: {code}")
+            return self.reply(422, outcome)
+        log(f"Dovecot が{what}を一時断った: {code}")
+        return self.reply(503, None)
+
+    def reply(self, code, outcome):
+        self.send_response(code)
+        if outcome:
+            self.send_header("X-Mail-Inbound", outcome)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, fmt, *args):  # the access log would show recipients and senders
+        pass
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(LISTEN, Handler).serve_forever()

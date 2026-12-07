@@ -1,0 +1,172 @@
+= aiseed.dev のメールサーバー マニュアル
+:日付: 2026-12-07
+:toc:
+:toc-title: 目次
+
+動いているメールを回すための手引きです。形と、入れるときの設定は、設計書(`design.adoc`)にあります。
+
+メールの性格から、運用で気を付ける所は 3 つです。
+
+* *止まっても、誰も気付かない。* 届かないメールは、届かないことが見えません。受ける道が長い(Cloudflare → Worker →
+  Caddy → 受け口 → Dovecot)ので、どこで止まったかを、順に見ます。
+* *ほかのアカウントの元になる。* パスワードの作り直しのメールが、ここに届きます。利用者とパスワードは、ここに書いた
+  形でだけ触ります。
+* *相手が受けるかは、こちらで決められない。* 名前の記録(SPF、DKIM、DMARC)と、家の番地の評判で、相手が断ります。
+
+deb2 で `sudo` を打つのは、人です。AI に deb2 へ入る鍵を渡すときは、見る命令だけが通るように縛ります。
+
+== 1. 動いているかを見る
+
+手元の機械から(見る命令だけなので、AI でも打てます):
+
+[source,bash]
+----
+for u in postfix dovecot opendkim mail-inbound certbot.timer; do printf '%s ' $u; ssh deb2 "systemctl is-active $u"; done
+ssh deb2 "systemctl --no-pager --failed"
+----
+
+全部 `active` で、止まった物が 0 なら、deb2 の側は動いています。
+
+deb2 で、送り待ちのメールを見ます。
+
+[source,bash]
+----
+sudo postqueue -p
+----
+
+`Mail queue is empty` なら、送り残しはありません。
+
+== 2. 届かないとき
+
+外から送った物が届かないときは、受ける道の順に見ます。
+
+. *Cloudflare の Email Routing の Activity log。* そのメールの行の状態を見ます。
+** `Handled`: Worker に渡った。次の 2 へ。
+** `Rejected`: SPF、DKIM、DMARC が通らず、Cloudflare が断った。送り主の側の問題です。行を開くと、どれが通らなかったかが
+   出ます。
+** `Dropped`、`Error`: Email Routing の決まり(catch-all が Worker `mail-in` に送る)が外れていないかを見ます。
+. *Worker の記録。* Workers & Pages → `mail-in` → Observability。`deb2 に渡せない: 526` などの誤りが出ます。526 は、
+  Caddy の `mail-in.aiseed.dev` の証明書の問題です(下の「6. 証明書」)。502 は、受け口が止まっています。このとき、
+  Cloudflare は送り主に一時の断りを返し、送り主が送り直します。
+. *deb2 の受け口。*
++
+[source,bash]
+----
+sudo journalctl -u mail-inbound --since today
+----
++
+`渡した: … バイト` が、1 通ごとに出ます。宛先と送り主は、書いていません。`Dovecot に渡せない` は、Dovecot が
+止まっています。
+. *deb2 の Dovecot。*
++
+[source,bash]
+----
+sudo journalctl -u dovecot --since today
+----
+
+== 3. 送れないとき
+
+[source,bash]
+----
+sudo postqueue -p
+sudo journalctl -u postfix --since today | grep -e status=bounced -e status=deferred
+----
+
+* `bounced` で、相手の返事に `spamhaus` などの名簿の名前があるとき: 家の番地が、その名簿に載っています。道は、
+  設計書の「形」の「番地の名簿で断られたとき」の 2 つ(名簿から外す申し出をする、その相手だけ中継を通す)です。
+* 待ちの物が溜まり、`opendkim` が止まっているとき: Postfix は、署名ができないと送らずに待ちます。OpenDKIM を動かして
+  から、送り直させます。
++
+[source,bash]
+----
+sudo systemctl restart opendkim
+sudo postqueue -f
+----
+* 相手に届いたが、迷惑メールに入るとき: 届いたメールのヘッダーで、`spf=`、`dkim=`、`dmarc=` が `pass` かを見ます。
+  `fail` なら、下の「5. 名前の記録」を見ます。
+
+== 4. 利用者
+
+パスワードは、作ったときに画面に出ます。iPhone と Mac の「パスワード」アプリに控えます。コマンドの行と、ログには
+出ない形です。
+
+メールのアプリには、受信は IMAP(`mail.aiseed.dev`、993、SSL)、送信は SMTP(`mail.aiseed.dev`、465、SSL)、
+利用者の名前はアドレスそのままを入れます。
+
+下の命令の `taro@aiseed.dev` は架空のアドレスです。打つときは、扱うアドレスに替えます。
+
+=== 4.1 パスワードを作り直す
+
+deb2 で(`u=` の行だけ替える):
+
+[source,bash]
+----
+u=taro@aiseed.dev
+p=$(openssl rand -base64 18); echo "$u のパスワード: $p"
+h=$(printf '%s\n%s\n' "$p" "$p" | doveadm pw -s ARGON2ID | tail -1)
+[ -n "$h" ] && sudo sed -i "s|^$u:[^:]*:|$u:$h:|" /etc/dovecot/users
+sudo doveadm auth test "$u"
+----
+
+最後の行は、パスワードを聞いてきます。今出たパスワードを貼って、`succeeded` なら替わっています。Dovecot は、
+`/etc/dovecot/users` が替わると、自分で読み直します。iPhone と Mac のメールのアプリのパスワードも、替えます。
+
+=== 4.2 足す
+
+[source,bash]
+----
+u=taro@aiseed.dev
+sudo grep -q "^$u:" /etc/dovecot/users && echo "もう在る" || {
+p=$(openssl rand -base64 18); echo "$u のパスワード: $p"
+h=$(printf '%s\n%s\n' "$p" "$p" | doveadm pw -s ARGON2ID | tail -1)
+[ -n "$h" ] && echo "$u:$h::::::" | sudo tee -a /etc/dovecot/users >/dev/null
+echo "$u    $u" | sudo tee -a /etc/postfix/sender_login >/dev/null
+sudo postmap /etc/postfix/sender_login; }
+----
+
+`tee -a` の `-a` を落とすと、ほかの利用者が消えます。`/etc/dovecot/users` と `/etc/postfix/sender_login` の両方に
+足します。片方だけだと、読めても送れません。
+
+=== 4.3 止める
+
+`/etc/dovecot/users` と `/etc/postfix/sender_login` から、その行を消し、`sudo postmap /etc/postfix/sender_login` を
+打ちます。箱(`/var/vmail/aiseed.dev/<名前>/`)は、消さずに置きます。その名前宛てのメールは、断られるようになります。
+
+== 5. 名前の記録
+
+Cloudflare は、Email Routing の設定を触ると、SPF を自分の形に書き直すことがあります(2026-12-04 に、家の番地が
+抜けたのを見ました)。Email Routing の画面を触った後は、手元の機械で見ます。
+
+[source,bash]
+----
+dig +short TXT aiseed.dev @1.1.1.1 | grep spf
+dig +short TXT _dmarc.aiseed.dev @1.1.1.1
+----
+
+SPF に `ip4:<家の固定の番地>` があること。DKIM は、deb2 で `sudo opendkim-testkey -d aiseed.dev -s deb2 -vvv` が
+`key OK` を出すこと。
+
+== 6. 証明書
+
+2 つとも、certbot の timer が、自分で取り直します。
+
+* `mail.aiseed.dev`: 読む口と送る口。取り直すと、Postfix と Dovecot を読み直させます。
+* `mail-in.aiseed.dev`: Worker が deb2 に渡す道。取り直すと、`/usr/local/sbin/mail-in-cert-hook` が Caddy に写して、
+  読み直させます。
+
+期限は、deb2 で `sudo certbot certificates` で見えます。期限が 30 日を切っていたら、取り直しが失敗しています。
+`sudo journalctl -u certbot` を見ます。certbot のトークン(`/etc/letsencrypt/cloudflare.ini`)が取り消されていると、
+取れません。
+
+== 7. 壊れたとき
+
+箱は `/var/vmail` です。1 通が 1 つのファイルなので、写しを、そのまま戻せます。写しは、控えの機械が夜ごとに取りに
+行きます。戻し方は、link:../../hikae/docs/manual.adoc[メールの控えのマニュアル] の「3. 戻す」です。
+
+DKIM の鍵(`/etc/opendkim/keys`)と、利用者のパスワード(`/etc/dovecot/users`)は、写しに入れません。deb2 を作り直す
+ときは、次をします。
+
+. 設計書の「順」と「設定」で、部品と設定を入れる。
+. DKIM の鍵を作り直し、Cloudflare の `deb2._domainkey` を新しい値に替える。
+. 利用者のパスワードを、上の「4.2 足す」で作り直し、メールのアプリに入れ直す。
+. 箱を、写しから `/var/vmail` に戻し、`sudo chown -R vmail:vmail /var/vmail` を打つ。

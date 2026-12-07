@@ -1,0 +1,247 @@
+= aiseed.dev のメールサーバー 設計書
+:日付: 2026-12-07
+:対象: kanri/mail/ の postfix-dovecot/、mail-inbound、mail-inbound.service、worker.js、docs/manual.adoc
+:toc:
+:toc-title: 目次
+
+aiseed.dev のメールを、家の deb2(Debian 13)で持ちます。外からのメールは Cloudflare が受け、deb2 からは
+相手に直接送ります。メールサーバーを借りるサービスは使いません。
+
+== 形
+
+----
+ 外のメールサーバー ──25──▶ Cloudflare(Email Routing と Worker)──443──▶ deb2 の受け口 ──LMTP──▶ Dovecot
+ deb2 が送るメール ──25(IPv4)──▶ 相手のメールサーバー(直接)
+ スマートフォン、Mac ══WireGuard══▶ deb2 の IMAP と送信の口
+----
+
+* *メールを持つのは、deb2 の Dovecot です。* 箱と IMAP を Dovecot が、手元の機械からの送信と、相手への送信を
+  Postfix が、DKIM の署名を OpenDKIM が、証明書を certbot が受け持ちます。どれも Debian の部品で、更新は Debian の
+  セキュリティ更新に乗ります。
+* *受けるのは、Cloudflare です。* MX は Cloudflare を指します。Cloudflare は、SPF と DKIM のどちらも通らない物と、
+  DMARC の決まりで断る物を、そこで断ります。通った物を、Worker(`worker.js`)が、Web のサイトと同じ 443 の道で、
+  deb2 の受け口(`mail-inbound`)に渡します。受け口は、Dovecot に LMTP で渡します。
+* *家に、25 番の口を開けません。* 家の番地も、MX に出しません。
+* *deb2 が止まっていても、メールを失いません。* 受け口に渡せないとき、Worker は失敗にし、Cloudflare は送る側に
+  一時の断り(4xx)を返します。送る側が、送り直します。Cloudflare は、メールを溜めません。
+* *送るのは、deb2 から直接です。* 2026-12-02 に、家の機械から、Gmail、Outlook、Yahoo! JAPAN、iCloud、docomo の
+  25 番に IPv4 でつながることを確かめました。IPv6 の 25 番はつながらず、IPv6 の番地には逆引きも無いので、
+  送るのは IPv4 だけにします。家の IPv4 は固定の番地で、逆引きと正引きが揃っています(Google は、送る側に
+  これを求めています)。
+* *番地の名簿で断られたとき。* 相手によっては、SPF と DKIM が通っていても、送る側の番地が名簿(Spamhaus の PBL
+  など)に載っていると断ります。断られると、Postfix から戻りのメールが届くので、黙って消えはしません。
+  断る相手が多いときの道は 2 つです。名簿を出している所に、外す申し出をする(Spamhaus の PBL は、網の
+  持ち主の決まりが許せば、固定の番地で、正引きと逆引きの揃ったメールサーバーを、使う人が外す申し出を
+  できます。外したことは 1 年で切れます)。断る相手にだけ、中継のサーバーを通す。
+* *メールを読む口(IMAP)と、送る口は、WireGuard の中だけです。* スマートフォンと Mac は、WireGuard を
+  常につないだままにします(アプリの「オンデマンド」)。
+* *Stalwart は使いません*(2026-12-02 に決めました)。試したとき、名前の記録を断りなく書き替え(SPF を `mx -all` に、
+  DMARC を決まった値の `p=reject` に)、書いた記録を自分では消さず、管理の画面が説明の通りに動かなかったためです。
+  Postfix と Dovecot にしました。
+
+== 名前
+
+[cols="2,2,4",options="header"]
+|===
+|名前 |向き先 |使い道
+
+|MX(aiseed.dev)
+|Cloudflare(Email Routing を入れると、Cloudflare が書く)
+|外からのメールを受ける
+
+|`mail-in.aiseed.dev`
+|deb2 を指すほかの公開の名前と、同じ種類と中身。雲は橙(Cloudflare を通す)。`aiseed.dev` そのものは deb2 から
+出ていないので、そこには向けない
+|Worker が、deb2 の受け口に渡す道
+
+|`mail.aiseed.dev`
+|公開の DNS には載せない。家の網では、ルーター(RTX830)の `dns static` が `192.168.100.3` を返し、WireGuard の中では
+deb2 の DNS が `10.77.0.1` を返す
+|IMAP と送信の口の名前と、証明書の名前。証明書は DNS-01 で取るので、公開の A の記録は要らない。家の中の番地を、
+公開の名簿に出さない
+|===
+
+== 用意する物
+
+[cols="2,5",options="header"]
+|===
+|物 |中身
+
+|Cloudflare の API トークン 1 つ
+|aiseed.dev の DNS を書ける物。certbot が、証明書を DNS-01 で取るのに使います。deb2 の
+`/etc/letsencrypt/cloudflare.ini` にだけ置きます
+
+|受け口の合言葉
+|Worker と deb2 の受け口が使う、長い乱数。deb2 で `openssl rand -hex 32` で作ります。Worker の変数(暗号化)と、
+deb2 の `/etc/mail-inbound/token` にだけ置きます
+
+|前のメールの写し
+|前のメールのサービスにあるメールは、imapsync で deb2 に写します
+|===
+
+鍵は、どれも、入れた日に自分の鍵の一覧に書きます。値は、このリポジトリに書きません。Cloudflare のトークンは、
+aiseed.dev の名前を全部書き替えられます。漏れたときは、Cloudflare で取り消し、名前の記録が書き替えられていないかを
+見ます。受け口の合言葉が漏れたときは、作り直して、Worker と deb2 の両方を替えます。
+
+== 順
+
+. *Postfix、Dovecot、OpenDKIM、certbot を入れる。* 設定は、下の「設定」の 1 です。
+. *受け口を入れる。* deb2 に `mail-inbound` と、Caddy の `mail-in.aiseed.dev` を入れます。
+. *試す(家の網の中)。* 受け口に、手で 1 通渡して、箱に入ることを見ます。家の網から、IMAP で読み、Gmail へ送ります。
+. *WireGuard を入れる。* 家のルーターの UDP 51820 を deb2 に向けます。スマートフォンと Mac をつなぎます。
+. *前のメールを写す。* imapsync で、前のメールのサービスから deb2 に写します。
+. *MX を切り替える前に、次を済ませる。* MX を切り替えると、本物のメールが deb2 に来ます。その前に、次の 3 つを
+  済ませます。
+** *deb2 に入る AI の鍵を、見るだけに縛る。* メールは、ほかのアカウントのパスワードを作り直す元なので、AI から
+   書ける道を作りません。ほかの利用者が書けるプログラムを、deb2 の root が動かしていないかも見ます。
+** *同じ網の機械の口を見直す。* deb2 と同じ網に、外から入れる口を開けた機械があれば、その口を閉じます。
+** *控えを取る。* Dovecot の箱(`/var/vmail`。Maildir なので、1 通が 1 つのファイル)を、控えの機械が夜ごとに取りに
+   行きます。止めることも、途中の写しを作ることも要りません。形は link:../../hikae/[メールの控え] にあります。
+. *MX を切り替える。* Cloudflare で Email Routing を入れ、宛先を全部(catch-all)Worker に送る決まりを作ります。
+  SPF は、Cloudflare が足す `include:_spf.mx.cloudflare.net` を置いたまま、前のメールのサービスを外します。
++
+切り替えた直後、前のメールのサービスが残っている間に、次の 4 つを試します(Email Routing をサブドメインで先に
+試せるなら、MX の前にそこで試します)。
+** Gmail から送って、届くこと。
+** DMARC が reject のドメインの名前を偽った物が、Cloudflare で断られること。
+** 本文に、Web の攻撃に使う文字列を入れた物が届くこと。Cloudflare の WAF が `mail-in.aiseed.dev` への POST を止める
+   ときは、WAF に `/inbound` を外す決まりを足します。
+** 受け口を止めて送り、送る側に一時の断りが返り、受け口を動かした後に届くこと。
++
+迷惑メールを中身で見分けることはしません(Cloudflare が、届いたときに SPF、DKIM、DMARC だけを見ます)。要るときは、
+rspamd を足します。
++
+切り替えた後も、前のメールのサービスは、届かなかった物が無いかを見る間、残します。戻すときは、Email Routing を止め、
+MX を元に戻します。
+
+== 設定
+
+`<…>` は、入れるときに作る値です。鍵の値は、ここに書きません。WireGuard の網は `10.77.0.0/24` にします
+(deb2 が `.1`、スマートフォンが `.11`、Mac が `.12`)。
+
+=== 1. Postfix、Dovecot、OpenDKIM(deb2)
+
+設定のファイルは `postfix-dovecot/` です。Debian 13 の postfix 3.10.13、dovecot 2.4.1、opendkim 2.11.0~beta2 で、
+本物の部品を使って試しました(2026-12-02)。
+
+* *Dovecot*(`dovecot.conf`): 箱は `/var/vmail/aiseed.dev/<名前>/Maildir`(持ち主 vmail)。利用者は `/etc/dovecot/users`
+  だけ(パスワードは ARGON2ID)。口は 993(IMAP)と `127.0.0.1:24`(LMTP。受け口だけが使う)。143 番は開けない。
+  無い宛先は、LMTP が断る。
+* *Postfix*(`main.cf`、`master-cf.sh`、`sender_login.example`、`virtual.example`): deb2 の中の `sendmail` の
+  コマンドは root だけ(`authorized_submit_users = root`)。postmaster、root、abuse は `<名前>@aiseed.dev` へ。外から受ける
+  25 番は閉じる。手元の機械からの送信は 465 番(TLS と、Dovecot での認証)。認証した人は、自分のアドレスでだけ
+  送れる。送るのは IPv4 だけ(`inet_protocols = ipv4`)で、相手の MX へ直接。名乗る名前(`smtp_helo_name`)は、家の
+  固定の番地の逆引きの名前 `<家の固定の番地の逆引きの名前>`(正引きと揃っている物)。aiseed.dev 宛ては、Dovecot の
+  LMTP へ。`sender_login.example` と `virtual.example` は、`.example` を外して `/etc/postfix/` に置き、`postmap` を
+  打ちます。
+* *OpenDKIM*(`opendkim.conf`): 送るメールに `d=aiseed.dev; s=deb2` の署名を付ける。鍵は deb2 で作り、公開の鍵を
+  Cloudflare の `deb2._domainkey` に置く。OpenDKIM が止まっているとき、Postfix は送らずに待つ
+  (`milter_default_action = tempfail`)。
+* *certbot*: `mail.aiseed.dev` と `mail-in.aiseed.dev` の証明書を、Cloudflare の DNS-01 で取る。取り直しは certbot の
+  timer。
+
+=== 2. 受け口(deb2)
+
+`mail-inbound`(Python。標準ライブラリだけ)を `/usr/local/sbin/mail-inbound` に、`mail-inbound.service` を
+`/etc/systemd/system/` に置きます。待つのは `127.0.0.1:8025` だけです。動かす利用者は `mail-inbound` です。合言葉は、
+systemd が `/etc/mail-inbound/token` から渡します。宛先と送り主は、ログに書きません。
+
+結果は、返事のヘッダー `X-Mail-Inbound` で返し、Worker はこのヘッダーだけを見ます。
+
+* `delivered`: 渡した。
+* `unknown-recipient`、`rejected`: 宛先が無い、Dovecot が送り主か本文を永久に断った(5xx)、送り主と宛先の形が違う。
+  Worker は、送り主に永久の断りを返します。
+* ヘッダー無し: ほかの全部(合言葉の違い、道の違い、Caddy にブロックが無い、Dovecot が止まっている、一時の断り)。
+  Worker は失敗にし、送る側が送り直します。
+
+2026-12-02 に、偽の LMTP を相手に、渡す、空の送り主、合言葉の違い、宛先が無い、宛先の一時の断り、送り主と本文の
+永久と一時の断り、空白や `>` の入った宛先、ASCII でない送り主(相手が受けるときと受けないとき)、道の違いを
+試しました。
+
+Caddy には、`/etc/caddy/sites/mail-in.caddy` に次のブロックを置き、Caddyfile から `import /etc/caddy/sites/*.caddy`
+で読みます。
+
+----
+mail-in.aiseed.dev {
+	tls /etc/caddy/certs/mail-in.pem /etc/caddy/certs/mail-in.key
+	header -Server
+	request_body {
+		max_size 26MB
+	}
+	handle /inbound {
+		reverse_proxy 127.0.0.1:8025
+	}
+	handle {
+		respond 404
+	}
+}
+----
+
+Cloudflare の SSL を Full (strict) にしているとき、Caddy の証明書に `mail-in.aiseed.dev` の名前が無いと、Cloudflare が
+526 を返し、メールが届きません。そのため、`mail-in.aiseed.dev` の証明書は certbot で取り、取り直したときは、certbot の
+deploy hook(`/usr/local/sbin/mail-in-cert-hook`)が `/etc/caddy/certs/` に写して、Caddy を読み直させます。
+
+`mail-in.aiseed.dev` のアクセスのログは点けません(`X-Mail-From` と `X-Rcpt-To` が残るためです)。
+
+Dovecot と Postfix に、管理の画面はありません。
+
+=== 3. Worker(Cloudflare)
+
+`worker.js` を、Cloudflare の画面で Worker(名前は `mail-in`)として作ります。変数は 2 つです: `INBOUND_URL`
+(`https://mail-in.aiseed.dev/inbound`)と、`INBOUND_TOKEN`(受け口の合言葉。暗号化にする)。
+
+Worker が例外を投げると、Cloudflare は送る側に一時の断り(4xx)を返し、`setReject` を呼ぶと、永久の断り(5xx)を
+返します。
+
+=== 4. WireGuard(deb2)
+
+`/etc/wireguard/wg0.conf`
+
+----
+[Interface]
+Address = 10.77.0.1/24
+ListenPort = 51820
+PrivateKey = <deb2 の秘密鍵>
+
+[Peer]  # スマートフォン
+PublicKey = <スマートフォンの公開鍵>
+AllowedIPs = 10.77.0.11/32
+
+[Peer]  # Mac
+PublicKey = <Mac の公開鍵>
+AllowedIPs = 10.77.0.12/32
+----
+
+スマートフォンと Mac の側は、`Endpoint = <家の固定の番地>:51820`、`AllowedIPs = 10.77.0.1/32` にします。deb2 だけに
+届き、ほかの通信は WireGuard に入れません。deb2 は、相手どうしをつなぎません(`ip_forward` を入れない)。スマートフォン
+と Mac の側では、WireGuard から入る向きを、全部閉じます。
+
+スマートフォンと Mac の WireGuard の設定では、`DNS = 10.77.0.1` にします。deb2 で、`10.77.0.1` だけで待つ小さな DNS
+(unbound)を動かし、`mail.aiseed.dev` には `10.77.0.1` を返し、ほかの名前は外に聞きに行きます。
+
+=== 5. 名前の記録
+
+* *DKIM:* OpenDKIM の鍵(`deb2`)。公開の鍵を、手で Cloudflare の `deb2._domainkey` に置きます。aiseed.dev の物だと
+  示すのは、DKIM の署名です。
+* *SPF:* `v=spf1 ip4:<家の固定の番地> include:_spf.mx.cloudflare.net ~all`。`include:_spf.mx.cloudflare.net` は、
+  Email Routing を入れると Cloudflare が足す物で、置いたままにします。前のメールのサービスを使っている間は、その
+  `include`(Google Workspace なら `include:_spf.google.com`)も置きます。
+* *DMARC:* 初めは `v=DMARC1; p=none` にします(報告の宛先 `rua` は付けません。付けると、相手の会社ごとに毎日、
+  集計の報告が箱に届きます)。落ち着いたら、`p=quarantine` に上げます。
+
+== 元
+
+* Cloudflare「Email Routing」 https://developers.cloudflare.com/email-routing/ 、「Limits」(受けるのは 25 MiB まで)
+  https://developers.cloudflare.com/email-routing/limits/ 、「Postmaster」(溜めない。SPF と DKIM のどちらも通らない物と、
+  DMARC で断る物は断る) https://developers.cloudflare.com/email-routing/postmaster/ 、「Runtime API」(例外を投げると
+  4xx、`setReject` は 5xx) https://developers.cloudflare.com/email-routing/email-workers/runtime-api/
+* Google「メール送信者のガイドライン」(送る側の番地は、正引きと逆引きが揃っていること)
+  https://support.google.com/a/answer/81126
+* Spamhaus「Policy Blocklist (PBL)」(網の持ち主の決まりが許せば、使う人が外す申し出をできる。外したことは 1 年で切れる)
+  https://www.spamhaus.org/blocklists/policy-blocklist/
+* Debian 13 の版: postfix 3.10.13-0+deb13u1(https://packages.debian.org/trixie/postfix)、dovecot-core
+  1:2.4.1+dfsg1-6+deb13u7(https://packages.debian.org/trixie/dovecot-core)、opendkim 2.11.0~beta2-9.1
+  (https://packages.debian.org/trixie/opendkim)、certbot 4.0.0-2+deb13u1(https://packages.debian.org/trixie/certbot)、
+  python3-certbot-dns-cloudflare 4.0.0-1(https://packages.debian.org/trixie/python3-certbot-dns-cloudflare)
+
+どれも 2026-12-07 に確かめました。
