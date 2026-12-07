@@ -1,0 +1,9 @@
+[Unit]
+Description=hikae: rsnapshot monthly, on the first of each month, just before the weekly run
+
+[Timer]
+OnCalendar=*-*-01 02:40
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,5 +1,5 @@
 [Unit]
-Description=hikae: put back and compare, on the first Sunday of each month at 5 o'clock
+Description=hikae: compare the newest snapshot with the machines, on the first Sunday of each month at 5 o'clock
 
 [Timer]
 OnCalendar=Sun *-*-01..07 05:00

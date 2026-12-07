@@ -1,0 +1,12 @@
+[Unit]
+Description=hikae: rsnapshot monthly
+
+[Service]
+Type=oneshot
+# the backup disk must be there; otherwise stop, so the system disk is never filled
+ExecStartPre=/usr/bin/mountpoint -q /srv/hikae
+ExecStart=/usr/bin/rsnapshot monthly
+# every run, good or not, tells a person; a night without a message means the machine has stopped
+ExecStopPost=/bin/sh -c 'journalctl _SYSTEMD_INVOCATION_ID=$INVOCATION_ID -o cat --no-pager | /usr/local/sbin/hikae-shirase "%N: $SERVICE_RESULT $EXIT_STATUS"'
+Nice=10
+IOSchedulingClass=idle

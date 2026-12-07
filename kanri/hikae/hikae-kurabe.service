@@ -1,10 +1,10 @@
 [Unit]
-Description=hikae: put the latest complete day back into a scratch folder and compare it with the machines
-Wants=network-online.target
-After=network-online.target
+Description=hikae: compare the newest snapshot with the machines (kurabe.py)
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 /usr/local/sbin/hikae.py --config /etc/hikae/hikae.toml kurabe
+ExecStartPre=/usr/bin/mountpoint -q /srv/hikae
+ExecStart=/usr/bin/python3 /usr/local/sbin/hikae-kurabe /etc/rsnapshot.conf
+ExecStopPost=/bin/sh -c 'journalctl _SYSTEMD_INVOCATION_ID=$INVOCATION_ID -o cat --no-pager | /usr/local/sbin/hikae-shirase "%N: $SERVICE_RESULT $EXIT_STATUS"'
 Nice=10
 IOSchedulingClass=idle
