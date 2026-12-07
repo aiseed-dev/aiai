@@ -1,0 +1,10 @@
+[Unit]
+Description=hikae: put the latest complete day back into a scratch folder and compare it with the machines
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/hikae.py --config /etc/hikae/hikae.toml kurabe
+Nice=10
+IOSchedulingClass=idle

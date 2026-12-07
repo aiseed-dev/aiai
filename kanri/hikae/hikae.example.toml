@@ -6,7 +6,7 @@ keep_days = 60                            # 取っておく日数。欠けのあ
 min_free_pct = 10                         # 空きがこれより少ないと、写しません
 ssh_key = "/root/.ssh/hikae"              # 取りに行く鍵
 known_hosts = "/etc/hikae/known_hosts"    # 各機械の機械の鍵(違う機械に繋がないため)
-status = "/var/lib/hikae/status.json"     # 最後の結果
+status_dir = "/var/lib/hikae"            # 最後の結果(toru.json と kurabe.json)
 
 # 結果を控えの外に送る(要らなければ空のまま)
 report_url = ""                           # 例: "https://example.com/hikae/v1/report"

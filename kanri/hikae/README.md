@@ -1,30 +1,33 @@
 # 夜ごとの控え(hikae)
 
-控えの機械が、夜ごとに、ほかの機械へ入り、作り直せないデータだけを読むだけで写します。プログラムは
-[tools/hikae.py](../../tools/hikae.py) です(Python の標準ライブラリと、rsync、ssh だけで動きます)。
+バックアップは、元が無くなったときに戻すための物です。形は、すべてここから決まります。控えの機械が、夜ごとに
+ほかの機械へ入り、作り直せないデータだけを、読むだけで写します。プログラムは [tools/hikae.py](../../tools/hikae.py)
+で、Python の標準ライブラリと、rsync、ssh だけで動きます。
 
-## 決まり
+## バックアップのソフトの性格と、hikae の形
 
-- **控えの機械が取りに行きます。** 各機械は、控えの機械の鍵を、`rrsync -ro /`(読むだけ。書けない、消せない、
-  ほかの命令は動かない)に縛って置きます。各機械からは、控えに届きません。1 台が破られても、控えは消されません
-- **何を写すかは、データを持つ担当が決めます。** プログラムにも設定にも、写す場所を書きません。担当が、
-  データのある機械に宣言のファイルを置き、そこに書いた場所だけを写します
-- **コードは写しません。** コードはリポジトリにあり、機械は入れ直す手順で作り直します
-- **設定してから絞ります。** 先に、動くのを確かめられる形で入れ、結果が控えの外から見えるようにしてから、
-  入る道と出る道を絞ります
-- **欠けたら、人に届けます。** 結果は毎回、控えの外に送れます。届かなくなったことも、受ける側で分かります
+| 性格 | hikae の形 |
+|---|---|
+| **戻せたことで確かめる。** 写せたことは目的ではありません | 戻す命令(`modosu`)を持ちます。毎週、そろった最後の日を実際に別のフォルダーに戻し、元の機械と中身を比べます(`kurabe`)。その夜の後に元で替わった物は、問題にしません |
+| **元と一緒に無くならない。** 元が壊れても、乗っ取られても、消されても、控えは残ります | 控えは別の機械に置き、控えの機械から取りに行きます。元の機械に置く鍵は `rrsync -ro /`(読むだけ。書けない、消せない、ほかの命令は動かない)に縛るので、元の機械からは控えに届きません。火事と盗難には、別の場所に置く写しで備えます(下の「別の場所の写し」) |
+| **時を遡れる。** 間違って消したことや、暗号化して脅す攻撃には、何日も後に気づきます | 1 日に 1 つのフォルダーを、既定で 60 日取っておきます。前の日と同じファイルは、前の日の物へのハードリンクなので、場所を取りません。欠けのあった日の後は、古い日を消しません |
+| **人が見ないで長く動き、止まったら届ける。** 黙って止まるのが、一番悪いことです | 毎回の結果を `toru.json`、`kurabe.json` に書き、控えの外の受け口に送れます。欠けたときは `notify_command` が動きます。結果が届かなくなったことは、受け口の側の `miru --max-age-hours` が見つけます |
+| **一番悪いときに開けられる。** 要るのは、元が壊れたときです | 盤は暗号化せず、物として守ります。写しはふつうのファイルで、機械の上と同じ場所の形です。日ごとの `SHA256SUMS` は `sha256sum -c` で確かめられ、戻すのは `rsync` か `cp` でできます。このソフトが無くても戻せます |
+| **写しが正しい形である。** データベースは、書かれている途中に写すと、壊れた写しになります | データベースは、持つ側がアプリの手で書き出してから写します。新しく写した SQLite のファイルは `PRAGMA quick_check` で確かめます。空の写しは欠けにします。その日がすべてそろったかを、日ごとの `kiroku.json` に書きます |
+| **写すのは、作り直せない物だけ。** 機械は入れ直す手順で作り直し、コードは別の置き場にあります | 写す物の一覧は、プログラムにも設定にも書きません。データを持つ側が、データのある機械に宣言を置きます |
+| **小さく、読める。** 控えのソフトは全部のデータを読めるので、一番重い権限を持ちます | 控えの機械で root で動くのは `hikae.py` の 1 つのファイルだけです。外の部品を使いません。報告の受け口(`hikae_uketoru.py`)は、別のファイルにして、別の機械で動かします |
 
-## データを持つ担当がすること
+## データを持つ側がすること
 
-データのある機械に、宣言のファイルを 1 つ置きます。名前は担当の名前にします。
+データのある機械に、宣言のファイルを 1 つ置きます。名前は、持つ側の名前にします。
 
 | 置き場所 | 書ける場所 |
 |---|---|
-| `/etc/hikae.d/<担当>.txt` | その機械のどこでも(root が置く) |
-| `/home/<利用者>/.config/hikae.d/<担当>.txt` | `/home/<利用者>` の中だけ(その利用者が置ける) |
+| `/etc/hikae.d/<名前>.txt` | その機械のどこでも(root が置く) |
+| `/home/<利用者>/.config/hikae.d/<名前>.txt` | `/home/<利用者>` の中だけ(その利用者が置ける) |
 
 ```
-# 見本の店: 予約と売上の記録(作り直せない)
+# 見本の店(架空): 予約と売上の記録。作り直せない
 /home/mise/mise-server/hikae
 - *.tmp
 /home/mise/mise-server/shashin
@@ -33,16 +36,15 @@
 - 1 行に 1 つ、`/` から始まる場所を書きます。フォルダーでもファイルでもかまいません
 - `- ` で始まる行は、その上の場所から外す物です(rsync の形。`/` から始めると、その上の場所から数えます)
 - `#` から後は、説明です
-- **SQLite は、書かれている途中の物を写しません。** 担当が、控えの時刻(既定は 3 時)より前に、自分の
-  timer で `sqlite3 元.db ".backup hikae/元.db"` の写しを作り、その写しのフォルダーを宣言します。
-  hikae.py は、新しく写した SQLite のファイルを `PRAGMA quick_check` で確かめ、壊れていれば欠けとして知らせます。
-  `-wal` が隣にあれば、途中の写しかもしれないと注意を出します
-- 宣言した場所が無い、または空のときも、欠けとして知らせます(盤が繋がっていないときなど)
+- データベースは、控えの時刻(既定は 3 時)より前に、持つ側の timer で書き出し、書き出したフォルダーを宣言します。
+  SQLite なら `sqlite3 元.db ".backup hikae/元.db"` です。`-wal` が隣にある写しには、途中の写しかもしれないと注意が出ます
+- 宣言した場所が無いとき、空のときは、欠けとして届きます
 
 ## 入れる順
 
-本人が打つのは、控えの機械と、各機械の root の所だけです。1 つ打ったら、結果を見てから次に進みます。
-番地と名前は、`hikae.example.toml` の架空の物を、自分の物に読み替えます。
+先に、動くのを確かめられる形で入れ、結果が外から見えるようにしてから、絞ります。打つのは、控えの機械と、
+各機械の root の所だけです。1 つ打ったら、結果を見てから次に進みます。番地と名前は、`hikae.example.toml` の
+架空の物を、自分の物に読み替えます。
 
 ### 1. 控えの機械に、プログラムと設定を置く
 
@@ -59,7 +61,7 @@ sudo python3 /usr/local/sbin/hikae.py kagi --from 192.0.2.4               # 控�
 
 ### 2. 各機械に、取りに来る鍵を置く
 
-各機械の root で、1 の 1 行を `/root/.ssh/authorized_keys` に足し、sshd に 1 つ設定を足します。
+各機械の root で、1 の 1 行を `/root/.ssh/authorized_keys` に足し、sshd に設定を 1 つ足します。
 
 ```bash
 echo 'PermitRootLogin forced-commands-only' | sudo tee /etc/ssh/sshd_config.d/05-hikae.conf
@@ -73,8 +75,8 @@ sudo sshd -t && sudo systemctl reload ssh
 ### 3. 機械の鍵を、控えの機械に書く
 
 違う機械に繋がないために、各機械の機械の鍵を、控えの機械の `known_hosts` に書きます。各機械の画面で
-`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` を打って出た指紋と、控えの機械で次を打って出た指紋が
-同じなら、書きます。
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` を打って出た指紋と、控えの機械で次の 1 行目を打って出た指紋が
+同じなら、2 行目で書きます。
 
 ```bash
 ssh-keyscan -t ed25519 192.0.2.3 | ssh-keygen -lf -
@@ -87,62 +89,81 @@ ssh-keyscan -t ed25519 192.0.2.3 | sudo tee -a /etc/hikae/known_hosts
 sudo python3 /usr/local/sbin/hikae.py tameshi
 ```
 
-機械ごとに、入れたか、どの宣言があったか、宣言の誤り、場所ごとの数と大きさが出ます。入れないときは、
-訳(機械の鍵が無い、取りに行く鍵が無い、22 番に届かない)と、直し方が出ます。宣言がまだ無い機械は「宣言 0」です。
-データを持つ担当に、宣言を置いてもらいます。
+機械ごとに、入れたか、どの宣言があったか、宣言の誤り、場所ごとの数と大きさが出ます。入れないときは、訳
+(機械の鍵が無い、取りに行く鍵が無い、22 番に届かない)と直し方が出ます。宣言がまだ無い機械は「宣言 0」なので、
+データを持つ側に置いてもらいます。
 
-### 5. 1 回、手で写す
+### 5. 1 回写して、1 回戻す
 
 ```bash
 sudo python3 /usr/local/sbin/hikae.py toru
+sudo python3 /usr/local/sbin/hikae.py kurabe
 sudo python3 /usr/local/sbin/hikae.py miru
 ```
 
-`/srv/hikae/<日付>/<機械>/` の下に、機械と同じ場所の形で写ります。前の日と同じファイルは、前の日の物への
-ハードリンクなので、盤を使いません。その日の `kiroku.json` に、宣言、写した場所、欠けが入ります。
+`/srv/hikae/<日付>/<機械>/` の下に、機械と同じ場所の形で写ります。`kurabe` は、その日を `/srv/hikae/.kurabe/` に
+戻し、`SHA256SUMS` で確かめ、元の機械と中身を比べてから、戻した物を消します。
 
-### 6. 毎晩動かす
+### 6. 毎晩写し、毎週戻す
 
 ```bash
-sudo install -m 644 kanri/hikae/hikae.service kanri/hikae/hikae.timer /etc/systemd/system/
+sudo install -m 644 kanri/hikae/hikae.service kanri/hikae/hikae.timer kanri/hikae/hikae-kurabe.service kanri/hikae/hikae-kurabe.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now hikae.timer
+sudo systemctl enable --now hikae.timer hikae-kurabe.timer
 ```
+
+写すのは毎晩 3 時、戻して比べるのは毎週日曜の 5 時です。
 
 ### 7. 結果を外に出し、止まったら届ける
 
-控えの機械の中だけに結果があると、止まった訳が外から見えません。受け口を、控えの機械から届く所に置きます。
-受け口の機械で次を動かし、Caddy などの後ろに置きます。
+控えの機械の中だけに結果があると、止まった訳が外から見えません。受け口を、控えの機械から届く別の機械に置き、
+Caddy などの後ろで動かします。
 
 ```bash
-python3 tools/hikae.py uketoru --out /var/lib/hikae-uketori --token-file /etc/hikae/report_token --port 8430
+python3 tools/hikae_uketoru.py --out /var/lib/hikae-uketori --token-file /etc/hikae/report_token --port 8430
 ```
 
-控えの機械の設定の `report_url` と `report_token_file` に、その URL と同じ鍵のファイルを書きます。毎回の結果が、
-受け口の `status.json` と `<日付>.json` に入ります。
+控えの機械の設定の `report_url` と `report_token_file` に、その URL と同じ鍵のファイルを書きます。受け口の
+フォルダーに、最後の `toru.json`、`kurabe.json` と、日ごとの物が入ります。
 
-受け口の機械では、毎朝、次を timer で動かします。最後の結果が 26 時間より古いとき(控えの機械が止まった、
-網が切れたなど)と、欠けがあったときに、設定の `notify_command` が、結果の文を受け取って動きます。
+受け口の機械では、毎朝、次を timer で動かします。控えの結果が 26 時間より古いとき、戻して比べた結果が 8 日より
+古いとき、欠けがあったときに、設定の `notify_command` が結果の文を受け取って動きます。
 
 ```bash
-python3 tools/hikae.py --config /etc/hikae/shirase.toml miru --status /var/lib/hikae-uketori/status.json --max-age-hours 26 --notify
+python3 tools/hikae.py --config /etc/hikae/shirase.toml miru --dir /var/lib/hikae-uketori --max-age-hours 26 --kurabe-max-age-days 8 --notify
 ```
 
-`notify_command` は、その機械で人に届く物(メールを出す命令など)にします。控えの機械の設定にも書くと、
-欠けがあった夜に、控えの機械からも動かします。
+`shirase.toml` には `notify_command` だけを書きます。その機械で人に届く物(メールを出す命令など)にします。
 
 ### 8. 絞る
 
 ここまで動くのを確かめてから、控えの機械に入る道(ssh は管理の機械からだけ)と、出る道(各機械の 22 番、受け口、
-DNS、時刻、更新)を絞ります。防火壁を替える命令は、機械の前か、許す番地から打ちます。許していない番地からの ssh の
-中で防火壁を作り直すと、その ssh が切れて、戻せなくなります。
+DNS、時刻、更新)を絞ります。防火壁を替える命令は、機械の前か、許す番地から打ちます。許していない番地からの
+ssh の中で防火壁を作り直すと、その ssh が切れて、戻せなくなります。
 
 ## 戻す
 
-写しは、機械と同じ場所の形なので、そのまま写し戻せます。
+```bash
+sudo python3 /usr/local/sbin/hikae.py modosu --machine server1 --path /home/mise/mise-server/hikae --to 戻す先
+```
+
+`--day` を付けないと、そろった最後の日から戻します。このソフトが無いときも、写しはふつうのファイルなので、
+そのまま戻せます。
 
 ```bash
-sudo rsync -aHAX --numeric-ids /srv/hikae/2026-12-01/server1/home/mise/mise-server/hikae/ 戻す先/
+cd /srv/hikae/2026-12-01 && sha256sum --quiet -c SHA256SUMS
+sudo rsync -aHAX --numeric-ids /srv/hikae/2026-12-01/server1/home/mise/mise-server/hikae 戻す先/
 ```
 
 どの日がそろっているかは、`hikae.py miru` か、その日の `kiroku.json` の `"ok"` で見ます。
+
+## 別の場所の写し
+
+控えの機械と元の機械が同じ建物にあると、火事と盗難で一緒に無くなります。外付けの盤に、そろった日を写し、
+外して別の場所に置きます。
+
+```bash
+sudo rsync -aHAX --numeric-ids /srv/hikae/ /media/外付けの盤/hikae/
+```
+
+`-H` を付けると、日ごとのハードリンクがそのまま写り、場所を取りません。

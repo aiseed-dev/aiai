@@ -1,41 +1,45 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Nightly backups that a backup machine pulls, read-only, from the other
-machines. Only the standard library is used (and rsync and ssh).
+"""Nightly backups, pulled read-only by a backup machine from the others.
+Only the standard library, rsync and ssh are used. The guide, which starts
+from what backup software is for, is kanri/hikae/README.md.
 
-The backup machine logs in to each machine with a key that the machine
-ties to `rrsync -ro /` (read only: it can neither write nor delete), so a
-machine that is broken into cannot reach the backups. What is copied is not
-written here or in the settings: whoever is in charge of a piece of data
-that cannot be made again writes its place into a declaration file on the
-machine that holds it, and only those places are copied:
+A backup is there to put things back when the original is gone:
 
-    /etc/hikae.d/<who>.txt               any place on the machine
-    /home/<user>/.config/hikae.d/<who>.txt   places under /home/<user> only
+- It is checked by putting back: `kurabe` restores the latest day into a
+  scratch folder and compares it with the machine it came from.
+- It is not lost with the original: the backup machine logs in to each
+  machine with a key tied to `rrsync -ro /` (read only), so a machine that
+  is broken into cannot reach or delete the backups.
+- It goes back in time: one folder a day; a file unchanged since an
+  earlier day is a hard link to it.
+- It runs unwatched and tells when it stops: each run writes a status file
+  and can send it to report_url (tools/hikae_uketoru.py receives it); on a
+  failure notify_command runs; `miru --max-age-hours` notices a silent stop.
+- It opens on the worst day: the copies are plain files on an unencrypted
+  disk, in the same paths as on the machine, with SHA256SUMS that
+  `sha256sum -c` checks; nothing here is needed to put them back.
+- The copies are sound: an empty copy or a broken SQLite file is a failure,
+  and kiroku.json marks whether the day is complete.
+- Only what cannot be made again is copied, and the list is not here:
+  whoever owns the data declares its places on the machine that holds it,
+      /etc/hikae.d/<who>.txt                    any place on the machine
+      /home/<user>/.config/hikae.d/<who>.txt    places under /home/<user> only
+  one absolute path a line; "- pattern" under a path leaves it out; "#" is a note.
+- It is small enough to read, as it can read everything.
 
-A declaration lists one absolute path per line; a line starting with "- "
-leaves out a pattern (rsync's) under the path above it; "#" starts a note.
-
-    python3 hikae.py tameshi [--config FILE]    # try: connect, read the declarations, measure; copies nothing
-    python3 hikae.py toru    [--config FILE]    # the nightly run (as root, from a systemd timer)
-    python3 hikae.py miru    [--config FILE]    # how the last run went, and the days kept
-    python3 hikae.py miru --status FILE --max-age-hours 26 --notify   # elsewhere: warn when a report is missing
-    python3 hikae.py kagi    [--config FILE] --from ADDR   # the line to put in root's authorized_keys on each machine
-    python3 hikae.py uketoru --out DIR --token-file FILE [--port 8430]   # receive the reports over HTTP
-
-Copies go to <dest>/<YYYY-MM-DD>/<machine>/<the same path>; a file that has
-not changed since an earlier day is a hard link to it. A day is built under
-<dest>/.incomplete-<day> and renamed when done, with kiroku.json in it (what
-was declared, what was copied, what went wrong). The result is also written
-to the status file, sent to report_url, and, when anything went wrong, given
-to notify_command. The guide is kanri/hikae.md.
+    python3 hikae.py tameshi        # try: connect, read the declarations, measure; copies nothing
+    python3 hikae.py toru           # the nightly run (as root, from a systemd timer)
+    python3 hikae.py kurabe         # put the latest day back into a scratch folder and compare it with the machines
+    python3 hikae.py modosu --machine M --path P --to DIR [--day D]   # put a place back into a folder
+    python3 hikae.py miru [--dir DIR] [--max-age-hours 26] [--notify]  # the last results
+    python3 hikae.py kagi --from ADDR   # the line for root's authorized_keys on each machine
 """
 import argparse
 import datetime
 import fcntl
 import glob
-import hmac
-import http.server
+import hashlib
 import json
 import os
 import re
@@ -57,7 +61,7 @@ DEFAULTS = {
     "min_free_pct": 10,
     "ssh_key": "/root/.ssh/hikae",
     "known_hosts": "/etc/hikae/known_hosts",
-    "status": "/var/lib/hikae/status.json",
+    "status_dir": "/var/lib/hikae",
     "link_days": 3,
     "report_url": "",
     "report_token_file": "",
@@ -252,7 +256,8 @@ def toru(cfg, today=None):
         sys.exit("ほかの toru が動いています")
     today = today or datetime.date.today().isoformat()
     started = datetime.datetime.now().astimezone()
-    record = {"day": today, "started": started.isoformat(timespec="seconds"), "machines": [], "problems": [], "notes": []}
+    record = {"kind": "toru", "day": today, "started": started.isoformat(timespec="seconds"),
+              "machines": [], "problems": [], "notes": []}
     if free_pct(dest) < cfg["min_free_pct"]:
         record["problems"].append(f"写し先の空きが {free_pct(dest)}% しかありません")
         return finish(cfg, record, None)
@@ -274,7 +279,8 @@ def toru(cfg, today=None):
         if not files:
             record["notes"].append(f"{m['name']}: 宣言がありません(写す物を決めた担当がいない)")
         for it in items:
-            irec = {"owner": it["owner"], "path": it["path"], "declared_in": it["declared_in"], "result": "ok"}
+            irec = {"owner": it["owner"], "path": it["path"], "exclude": it["exclude"],
+                    "declared_in": it["declared_in"], "result": "ok"}
             mrec["items"].append(irec)
             if free_pct(dest) < cfg["min_free_pct"]:
                 irec["result"] = "空きがありません"
@@ -296,6 +302,7 @@ def toru(cfg, today=None):
             if problem:
                 irec["result"] = problem
                 record["problems"].append(f"{m['name']}:{it['path']}({it['owner']}): {problem}")
+    write_sums(work, os.path.join(dest, earlier[0]) if earlier else None)
     record["finished"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     record["ok"] = not record["problems"]
     with open(os.path.join(work, "kiroku.json"), "w", encoding="utf-8") as f:
@@ -309,6 +316,48 @@ def toru(cfg, today=None):
     return finish(cfg, record, dest)
 
 
+def sums_line(digest, rel):
+    if "\\" in rel or "\n" in rel:  # the escaping sha256sum -c reads
+        return "\\" + digest + "  " + rel.replace("\\", "\\\\").replace("\n", "\\n") + "\n"
+    return f"{digest}  {rel}\n"
+
+
+def same_file(a, b):
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def write_sums(day, before):
+    """SHA256SUMS for every file of the day, so `sha256sum -c SHA256SUMS` checks it
+    without this program. A file hard-linked to the day before takes its sum from there."""
+    known = {}
+    if before and os.path.exists(os.path.join(before, "SHA256SUMS")):
+        with open(os.path.join(before, "SHA256SUMS"), encoding="utf-8", errors="surrogateescape") as f:
+            for line in f:
+                if not line.startswith("\\") and "  " in line:
+                    digest, rel = line.rstrip("\n").split("  ", 1)
+                    known[rel] = digest
+    with open(os.path.join(day, "SHA256SUMS.tmp"), "w", encoding="utf-8", errors="surrogateescape") as out:
+        for d, dirs, files in os.walk(day):
+            dirs.sort()
+            for name in sorted(files):
+                p = os.path.join(d, name)
+                rel = os.path.relpath(p, day)
+                if d == day and name in ("SHA256SUMS.tmp", "SHA256SUMS", "kiroku.json") or os.path.islink(p):
+                    continue
+                digest = known.get(rel)
+                if digest is None or not same_file(p, os.path.join(before, rel)):
+                    h = hashlib.sha256()
+                    with open(p, "rb") as f:
+                        for chunk in iter(lambda: f.read(1 << 20), b""):
+                            h.update(chunk)
+                    digest = h.hexdigest()
+                out.write(sums_line(digest, rel))
+    os.replace(os.path.join(day, "SHA256SUMS.tmp"), os.path.join(day, "SHA256SUMS"))
+
+
 def prune(dest, keep_days, today):
     """Only after a good day, and never the newest day."""
     limit = datetime.date.fromisoformat(today) - datetime.timedelta(days=keep_days)
@@ -318,17 +367,18 @@ def prune(dest, keep_days, today):
 
 
 def finish(cfg, record, dest):
+    """Writes <status_dir>/<kind>.json, prints, reports, and on a failure notifies."""
     record.setdefault("finished", datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
     record["ok"] = not record["problems"]
     if dest:
         record["days_kept"] = len(days_in(dest))
         record["free_pct"] = free_pct(dest)
-    os.makedirs(os.path.dirname(cfg["status"]), exist_ok=True)
-    tmp = cfg["status"] + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    os.makedirs(cfg["status_dir"], exist_ok=True)
+    path = os.path.join(cfg["status_dir"], record["kind"] + ".json")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
         json.dump(record, f, ensure_ascii=False, indent=1)
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, cfg["status"])
+    os.chmod(path + ".tmp", 0o644)
+    os.replace(path + ".tmp", path)
     text = summary(record)
     print(text)
     report(cfg, record)
@@ -339,12 +389,16 @@ def finish(cfg, record, dest):
 
 def summary(record, stale=""):
     head = "OK" if record.get("ok") and not stale else "NG"
-    lines = [f"控え {head} {record.get('day', '?')}(終わり {record.get('finished', '?')})"]
+    what = "戻して比べた" if record.get("kind") == "kurabe" else "控え"
+    lines = [f"{what} {head} {record.get('day', '?')}(終わり {record.get('finished', '?')})"]
     if stale:
         lines.append(stale)
     for m in record.get("machines", []):
         n_ok = sum(1 for i in m["items"] if i["result"] == "ok")
-        lines.append(f"  {m['name']}: 宣言 {len(m['declarations'])}、写した場所 {n_ok}/{len(m['items'])}")
+        if record.get("kind") == "kurabe":
+            lines.append(f"  {m['name']}: 元と合った場所 {n_ok}/{len(m['items'])}")
+        else:
+            lines.append(f"  {m['name']}: 宣言 {len(m['declarations'])}、写した場所 {n_ok}/{len(m['items'])}")
     if "days_kept" in record:
         lines.append(f"  日数 {record['days_kept']}、空き {record['free_pct']}%")
     lines += ["  問題: " + p for p in record.get("problems", [])]
@@ -376,6 +430,110 @@ def notify(cfg, text):
         subprocess.run(cmd, input=text, text=True, timeout=60, check=True)
     except Exception as e:
         print(f"知らせを出せませんでした({cmd[0]}): {e}", file=sys.stderr)
+
+
+# ---------- putting back, and checking by putting back ----------
+
+def modosu(dest, day, machine, path, to):
+    """Puts one place of a day back into the folder `to` (never onto the machine:
+    the key there is read only). The same as plain rsync from the day's folder."""
+    src = os.path.join(dest, day, machine, path.strip("/"))
+    if not os.path.lexists(src):
+        return 1, f"{day} の {machine} に {path} はありません"
+    os.makedirs(to, exist_ok=True)
+    r = subprocess.run(["rsync", "-aHAX", "--numeric-ids", src, to.rstrip("/") + "/"],
+                       stderr=subprocess.PIPE, text=True, errors="replace")
+    return r.returncode, r.stderr.strip()
+
+
+def latest_good_day(dest):
+    for d in reversed(days_in(dest)):
+        try:
+            with open(os.path.join(dest, d, "kiroku.json"), encoding="utf-8") as f:
+                if json.load(f).get("ok"):
+                    return d
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def kurabe(cfg, day=None):
+    """Restores each place of a complete day into a scratch folder, checks the day with
+    sha256sum -c, and compares the restored files with the machine they came from.
+    A file that differs and was changed on the machine after that night is not a problem."""
+    dest = cfg["dest"]
+    day = day or latest_good_day(dest)
+    record = {"kind": "kurabe", "day": day, "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+              "machines": [], "problems": [], "notes": []}
+    if not day:
+        record["problems"].append("そろった日がありません")
+        return finish(cfg, record, None)
+    with open(os.path.join(dest, day, "kiroku.json"), encoding="utf-8") as f:
+        night = json.load(f)
+    since = datetime.datetime.fromisoformat(night["started"])
+    r = subprocess.run(["sha256sum", "--quiet", "--strict", "-c", "SHA256SUMS"], cwd=os.path.join(dest, day),
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    if r.returncode:
+        record["problems"].append(f"{day} の SHA256SUMS と合いません: " + " ".join(r.stdout.split("\n")[:5]))
+    machines = {m["name"]: m for m in cfg.get("machine", [])}
+    scratch = os.path.join(dest, ".kurabe")
+    shutil.rmtree(scratch, ignore_errors=True)
+    for mrec in night["machines"]:
+        m = machines.get(mrec["name"])
+        out = {"name": mrec["name"], "declarations": mrec["declarations"], "items": []}
+        record["machines"].append(out)
+        for it in mrec["items"]:
+            if it["result"] != "ok" or not m:
+                continue
+            it.setdefault("exclude", [])
+            irec = {"owner": it["owner"], "path": it["path"], "result": "ok"}
+            out["items"].append(irec)
+            into = os.path.join(scratch, mrec["name"], os.path.dirname(it["path"]).lstrip("/"))
+            rc, err = modosu(dest, day, mrec["name"], it["path"], into)
+            if rc:
+                irec["result"] = f"戻せません: {err}"
+            else:
+                irec["result"], notes = compare(cfg, m, it, into, since)
+                record["notes"] += [f"{mrec['name']}:{it['path']}: {n}" for n in notes]
+            if irec["result"] != "ok":
+                record["problems"].append(f"{mrec['name']}:{it['path']}({it['owner']}): {irec['result']}")
+            shutil.rmtree(os.path.join(scratch, mrec["name"]), ignore_errors=True)
+    shutil.rmtree(scratch, ignore_errors=True)
+    return finish(cfg, record, None)
+
+
+def compare(cfg, machine, item, restored_parent, since):
+    """rsync --checksum, dry run: lists the files whose content differs from the machine."""
+    rc, tail, out = rsync(cfg, ["-rcn", "--delete", "--out-format=%i|%M|%n"] + excludes(item)
+                          + [remote(machine, item["path"]), restored_parent.rstrip("/") + "/"], capture_stdout=True)
+    if rc not in (0, VANISHED):
+        return f"元と比べられません(rsync {rc}): {tail}", []
+    wrong, later, gone, new_old = [], 0, 0, []
+    for line in out.splitlines():
+        flags, mtime, name = (line.split("|", 2) + ["", ""])[:3]
+        if flags.startswith("*deleting"):
+            gone += 1
+            continue
+        if not flags.startswith(">f"):
+            continue
+        try:
+            changed = datetime.datetime.strptime(mtime, "%Y/%m/%d-%H:%M:%S").astimezone()
+        except ValueError:
+            changed = None
+        if changed and changed >= since:
+            later += 1
+        elif "+++++++++" in flags:
+            new_old.append(name)
+        else:
+            wrong.append(name)
+    notes = []
+    if later or gone:
+        notes.append(f"その夜の後に替わった {later}、消えた {gone}")
+    if new_old:
+        notes.append(f"控えに無く、日付がその夜より前の物 {len(new_old)}(例: {new_old[0]})")
+    if wrong:
+        return f"戻した物が元と違います {len(wrong)}(例: {', '.join(wrong[:3])})", notes
+    return "ok", notes
 
 
 # ---------- trying it, before anything is narrowed ----------
@@ -427,35 +585,44 @@ def tameshi(cfg):
 
 # ---------- looking at the result ----------
 
-def miru(cfg, status, max_age_hours, do_notify):
+def load(path):
     try:
-        with open(status, encoding="utf-8") as f:
-            record = json.load(f)
+        with open(path, encoding="utf-8") as f:
+            return json.load(f), ""
     except (OSError, ValueError) as e:
-        record, stale = {}, f"結果がありません({status}: {e})"
-    else:
-        stale = ""
-    if record and max_age_hours:
-        try:
-            end = datetime.datetime.fromisoformat(record["finished"])
-            age = (datetime.datetime.now().astimezone() - end).total_seconds() / 3600
-            if age > max_age_hours:
-                stale = f"最後の結果は {age:.0f} 時間前です(控えが止まっているかもしれません)"
-        except (KeyError, ValueError):
-            stale = "結果に終わった時刻がありません"
-    text = summary(record, stale)
-    print(text)
+        return {}, f"結果がありません({path}: {e})"
+
+
+def age_hours(record):
+    try:
+        end = datetime.datetime.fromisoformat(record["finished"])
+    except (KeyError, ValueError):
+        return None
+    return (datetime.datetime.now().astimezone() - end).total_seconds() / 3600
+
+
+def miru(cfg, folder, max_age_hours, kurabe_max_age_days, do_notify):
+    """Shows toru.json and kurabe.json of a folder (the status folder here, or where the
+    reports are received) and, with the limits, treats a result that is too old as a stop."""
+    texts, ok = [], True
+    for kind, limit, what in (("toru", max_age_hours, "控え"), ("kurabe", kurabe_max_age_days * 24, "戻して比べるの")):
+        record, stale = load(os.path.join(folder, kind + ".json"))
+        if kind == "kurabe" and not record and not limit:
+            continue
+        age = age_hours(record) if record else None
+        if record and limit and (age is None or age > limit):
+            stale = f"最後の{what}結果は {age or 0:.0f} 時間前です(止まっているかもしれません)"
+        texts.append(summary(record, stale) if record else stale)
+        ok = ok and bool(record.get("ok")) and not stale
     dest = cfg.get("dest")
-    if dest and os.path.isdir(dest) and status == cfg.get("status"):
+    if dest and os.path.isdir(dest) and folder == cfg.get("status_dir"):
+        days = []
         for d in days_in(dest)[-7:]:
-            k = os.path.join(dest, d, "kiroku.json")
-            try:
-                with open(k, encoding="utf-8") as f:
-                    mark = "そろった" if json.load(f).get("ok") else "欠けあり"
-            except (OSError, ValueError):
-                mark = "記録なし"
-            print(f"  {d}: {mark}")
-    ok = record.get("ok") and not stale
+            k, err = load(os.path.join(dest, d, "kiroku.json"))
+            days.append(f"  {d}: {'記録なし' if err else 'そろった' if k.get('ok') else '欠けあり'}")
+        texts.append("\n".join(days))
+    text = "\n".join(t for t in texts if t)
+    print(text)
     if not ok and do_notify:
         notify(cfg, text)
     return 0 if ok else 2
@@ -471,62 +638,9 @@ def kagi(cfg, src):
     typ, blob = open(pub).read().split()[:2]
     print("各機械の root の ~/.ssh/authorized_keys に置く 1 行(公開してよい値):")
     print(f'command="/usr/bin/rrsync -ro /",restrict,from="{src}" {typ} {blob} hikae')
-    print("各機械の sshd には PermitRootLogin forced-commands-only を置きます(kanri/hikae.md)。指紋:", flush=True)
+    print("各機械の sshd には PermitRootLogin forced-commands-only を置きます(kanri/hikae/README.md)。指紋:", flush=True)
     subprocess.run(["ssh-keygen", "-lf", pub])
     return 0
-
-
-# ---------- receiving the reports ----------
-
-def uketoru(out, token_file, host, port):
-    with open(token_file) as f:
-        token = f.read().strip()
-    os.makedirs(out, exist_ok=True)
-
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def allowed(self):
-            got = self.headers.get("Authorization", "")
-            return hmac.compare_digest(got.encode(), f"Bearer {token}".encode())
-
-        def answer(self, code, body=b""):
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def do_POST(self):
-            if not self.allowed():
-                return self.answer(403)
-            n = int(self.headers.get("Content-Length") or 0)
-            if n <= 0 or n > 1_000_000:
-                return self.answer(413)
-            try:
-                record = json.loads(self.rfile.read(n))
-                day = record["day"] if DAY.match(str(record.get("day", ""))) else None
-            except (ValueError, KeyError):
-                return self.answer(400)
-            data = json.dumps(record, ensure_ascii=False, indent=1)
-            for name in ["status.json"] + ([f"{day}.json"] if day else []):
-                with open(os.path.join(out, name + ".tmp"), "w", encoding="utf-8") as f:
-                    f.write(data)
-                os.replace(os.path.join(out, name + ".tmp"), os.path.join(out, name))
-            self.answer(200, b'{"ok":true}')
-
-        def do_GET(self):
-            if not self.allowed():
-                return self.answer(403)
-            try:
-                with open(os.path.join(out, "status.json"), "rb") as f:
-                    self.answer(200, f.read())
-            except OSError:
-                self.answer(404)
-
-        def log_message(self, *a):
-            pass
-
-    print(f"報告を {host}:{port} で受け、{out} に書きます")
-    http.server.ThreadingHTTPServer((host, port), Handler).serve_forever()
 
 
 def main():
@@ -536,27 +650,35 @@ def main():
     sub.add_parser("tameshi", help="入れるか、宣言、写す量を見る。写さない")
     t = sub.add_parser("toru", help="夜ごとの控え")
     t.add_argument("--day", help="日付(試しに使う)")
+    k = sub.add_parser("kurabe", help="そろった日を戻して、元と比べる")
+    k.add_argument("--day", help="日付(既定は、そろった最後の日)")
+    r = sub.add_parser("modosu", help="1 つの場所を、フォルダーに戻す")
+    r.add_argument("--day", help="日付(既定は、そろった最後の日)")
+    r.add_argument("--machine", required=True)
+    r.add_argument("--path", required=True, help="機械の上の場所")
+    r.add_argument("--to", required=True, help="戻す先のフォルダー")
     m = sub.add_parser("miru", help="最後の結果と、取ってある日")
-    m.add_argument("--status", help="結果のファイル(既定は設定の status)")
-    m.add_argument("--max-age-hours", type=float, default=0, help="これより古い結果は、止まっていると見る")
+    m.add_argument("--dir", help="結果のフォルダー(既定は設定の status_dir。報告を受ける所でも使える)")
+    m.add_argument("--max-age-hours", type=float, default=0, help="控えの結果がこれより古いと、止まっていると見る")
+    m.add_argument("--kurabe-max-age-days", type=float, default=0, help="戻して比べた結果がこれより古いと、止まっていると見る")
     m.add_argument("--notify", action="store_true", help="NG か古いときに notify_command を動かす")
-    k = sub.add_parser("kagi", help="各機械の authorized_keys に置く 1 行")
-    k.add_argument("--from", dest="src", required=True, help="この控えの機械の番地")
-    u = sub.add_parser("uketoru", help="報告を HTTP で受ける")
-    u.add_argument("--out", required=True)
-    u.add_argument("--token-file", required=True)
-    u.add_argument("--host", default="127.0.0.1")
-    u.add_argument("--port", type=int, default=8430)
+    g = sub.add_parser("kagi", help="各機械の authorized_keys に置く 1 行")
+    g.add_argument("--from", dest="src", required=True, help="この控えの機械の番地")
     a = ap.parse_args()
-    if a.cmd == "uketoru":
-        return uketoru(a.out, a.token_file, a.host, a.port)
     cfg = load_config(a.config if a.cmd != "miru" or os.path.exists(a.config) else None)
     if a.cmd == "tameshi":
         return tameshi(cfg)
     if a.cmd == "toru":
         return toru(cfg, a.day)
+    if a.cmd == "kurabe":
+        return kurabe(cfg, a.day)
+    if a.cmd == "modosu":
+        day = a.day or latest_good_day(cfg["dest"])
+        rc, err = modosu(cfg["dest"], day, a.machine, a.path, a.to)
+        print(err or f"{day} の {a.machine}:{a.path} を {a.to} に戻しました")
+        return rc
     if a.cmd == "miru":
-        return miru(cfg, a.status or cfg["status"], a.max_age_hours, a.notify)
+        return miru(cfg, a.dir or cfg["status_dir"], a.max_age_hours, a.kurabe_max_age_days, a.notify)
     if a.cmd == "kagi":
         return kagi(cfg, a.src)
 
