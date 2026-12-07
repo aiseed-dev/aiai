@@ -1,0 +1,8 @@
+[Unit]
+Description=hikae: read the whole backup disk (btrfs scrub, or sha256sum -c of every day)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/hikae.py --config /etc/hikae/hikae.toml kensa
+Nice=10
+IOSchedulingClass=idle

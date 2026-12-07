@@ -1,7 +1,8 @@
 # hikae.py の設定(控えの機械の /etc/hikae/hikae.toml)。番地と名前は架空の見本です。
 # 写す場所は、ここに書きません。データを持つ担当が、各機械の宣言のファイルに書きます(README.md)。
 
-dest = "/srv/hikae"                       # 写し先(この機械の盤)
+dest = "/srv/hikae"                       # 写し先。OS とは別の盤をここにつなぐ
+layout = "btrfs"                          # 盤は btrfs。btrfs でないときと、盤がつながっていないときは写さずに知らせる
 daily_days = 14                           # 2 週間は毎日、
 weekly_days = 60                          # 2 か月までは週に 1 つ、
 monthly_days = 400                        # その後は月に 1 つを取っておく。欠けのあった夜の後は消しません

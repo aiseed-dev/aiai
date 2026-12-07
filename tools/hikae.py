@@ -24,7 +24,9 @@ A backup is there to put things back when the original is gone:
   disk, in the same paths as on the machine, with SHA256SUMS that
   `sha256sum -c` checks; nothing here is needed to put them back.
 - The copies are sound: an empty copy or a broken SQLite file is a failure,
-  and kiroku.json marks whether the day is complete.
+  and kiroku.json marks whether the day is complete; `kensa` reads the whole
+  disk monthly. When the backup disk is not mounted, nothing is copied, so
+  the system disk is never filled.
 - Only what cannot be made again is copied, and the list is not here:
   whoever owns the data declares its places on the machine that holds it,
       /etc/hikae.d/<who>.txt                    any place on the machine
@@ -37,6 +39,7 @@ A backup is there to put things back when the original is gone:
     python3 hikae.py kurabe [--day D] [--machine M] [--path P]   # put a day back into a scratch folder and compare it with the machines
     python3 hikae.py modosu --machine M --path P --to DIR [--day D]   # put a place back into a folder
     python3 hikae.py miru [--dir DIR] [--max-age-hours 26] [--notify]  # the last results
+    python3 hikae.py kensa              # read the whole disk: btrfs scrub, or sha256sum -c of every day (monthly)
     python3 hikae.py utsusu --to DIR    # copy the days to a disk kept in another place
     python3 hikae.py kagi --from ADDR   # the line for root's authorized_keys on each machine
 """
@@ -71,6 +74,7 @@ DEFAULTS = {
     "status_dir": "/var/lib/hikae",
     "link_days": 3,
     "layout": "auto",      # "btrfs" (snapshots), "hardlink", or "auto" (btrfs when dest is on btrfs)
+    "require_mount": True,  # dest must be a disk of its own; when it is not mounted, nothing is copied
     "btrfs": "btrfs",
     "report_url": "",
     "report_token_file": "",
@@ -256,18 +260,40 @@ def prepare_work(dest, today):
     return work
 
 
+def new_record(kind, day=None):
+    return {"kind": kind, "day": day or datetime.date.today().isoformat(),
+            "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+            "machines": [], "problems": [], "notes": []}
+
+
+def fs_type(path):
+    r = subprocess.run(["stat", "-f", "-c", "%T", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return r.stdout.strip()
+
+
+def disk_problem(cfg, path):
+    """A copy must not land on the system disk when the backup disk is missing or broken."""
+    if cfg["require_mount"] and not os.path.ismount(path):
+        return f"{path} に盤がつながっていません(マウントされていない)。OS の盤を埋めないよう、写しません"
+    if cfg["layout"] == "btrfs" and fs_type(path) != "btrfs":
+        return f"{path} が btrfs ではありません({fs_type(path) or '見えない'})。写しません"
+    return ""
+
+
 def toru(cfg, today=None):
     dest = cfg["dest"]
+    record = new_record("toru", today)
+    today = record["day"]
+    problem = disk_problem(cfg, dest)
+    if problem:
+        record["problems"].append(problem)
+        return finish(cfg, record, None)
     os.makedirs(dest, mode=0o700, exist_ok=True)
     lock = open(os.path.join(dest, ".lock"), "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         sys.exit("ほかの toru が動いています")
-    today = today or datetime.date.today().isoformat()
-    started = datetime.datetime.now().astimezone()
-    record = {"kind": "toru", "day": today, "started": started.isoformat(timespec="seconds"),
-              "machines": [], "problems": [], "notes": []}
     if free_pct(dest) < cfg["min_free_pct"]:
         record["problems"].append(f"写し先の空きが {free_pct(dest)}% しかありません")
         return finish(cfg, record, None)
@@ -386,8 +412,7 @@ def write_sums(day, before):
 def uses_btrfs(cfg):
     if cfg["layout"] != "auto":
         return cfg["layout"] == "btrfs"
-    r = subprocess.run(["stat", "-f", "-c", "%T", cfg["dest"]], stdout=subprocess.PIPE, text=True)
-    return r.stdout.strip() == "btrfs"
+    return fs_type(cfg["dest"]) == "btrfs"
 
 
 def days_to_keep(days, today, cfg):
@@ -437,7 +462,7 @@ def finish(cfg, record, dest):
 
 def summary(record, stale=""):
     head = "OK" if record.get("ok") and not stale else "NG"
-    what = "戻して比べた" if record.get("kind") == "kurabe" else "控え"
+    what = {"kurabe": "戻して比べた", "kensa": "盤を調べた"}.get(record.get("kind"), "控え")
     lines = [f"{what} {head} {record.get('day', '?')}(終わり {record.get('finished', '?')})"]
     if stale:
         lines.append(stale)
@@ -510,11 +535,11 @@ def kurabe(cfg, day=None, only_machine=None, only_path=None):
     sha256sum -c, and compares the restored files with the machine they came from.
     A file that differs and was changed on the machine after that night is not a problem."""
     dest = cfg["dest"]
-    day = day or latest_good_day(dest)
-    record = {"kind": "kurabe", "day": day, "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-              "machines": [], "problems": [], "notes": []}
-    if not day:
-        record["problems"].append("そろった日がありません")
+    problem = disk_problem(cfg, dest)
+    day = day or (None if problem else latest_good_day(dest))
+    record = new_record("kurabe", day)
+    if problem or not day:
+        record["problems"].append(problem or "そろった日がありません")
         return finish(cfg, record, None)
     with open(os.path.join(dest, day, "kiroku.json"), encoding="utf-8") as f:
         night = json.load(f)
@@ -591,9 +616,20 @@ def utsusu(cfg, to):
     """Copies the days to a disk that is kept elsewhere (fire, theft), keeping the
     sharing between days: btrfs send/receive of the snapshots, or rsync -H of the tree.
     The same days are kept there as here."""
-    dest, days = cfg["dest"], days_in(cfg["dest"])
-    os.makedirs(to, exist_ok=True)
+    dest = cfg["dest"]
+    problem = disk_problem(cfg, dest)
+    if problem:
+        return 1, problem
+    disk = to
+    while not os.path.exists(disk):
+        disk = os.path.dirname(disk)
+    if os.stat(disk).st_dev in (os.stat("/").st_dev, os.stat(dest).st_dev):
+        return 1, f"{to} は、別の盤の上にありません(つないで mount してから)"
     snap = uses_btrfs(cfg)
+    if snap and fs_type(disk) != "btrfs":
+        return 1, f"{to} の盤が btrfs ではありません"
+    days = days_in(dest)
+    os.makedirs(to, exist_ok=True)
     if snap:
         have, parent = set(days_in(to)), None
         for d in days:
@@ -614,6 +650,35 @@ def utsusu(cfg, to):
     for d in sorted(set(there) - days_to_keep(there, there[-1], cfg)) if there else []:
         remove_day(cfg, os.path.join(to, d), snap)
     return 0, f"{len(days_in(to))} 日分を {to} に写しました(最後の日 {days_in(to)[-1] if days_in(to) else 'なし'})"
+
+
+# ---------- reading the whole disk ----------
+
+def kensa(cfg):
+    """kurabe reads only the latest day, so a block that only old days hold could rot unseen.
+    On btrfs, scrub reads every block against its checksum; elsewhere every day is checked
+    with sha256sum -c. Run monthly."""
+    dest, record = cfg["dest"], new_record("kensa")
+    problem = disk_problem(cfg, dest)
+    if problem:
+        record["problems"].append(problem)
+        return finish(cfg, record, None)
+    if uses_btrfs(cfg):
+        r = subprocess.run([cfg["btrfs"], "scrub", "start", "-B", dest], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, errors="replace")
+        lines = [x.strip() for x in r.stdout.splitlines() if x.strip()]
+        if r.returncode or not any("no errors found" in x for x in lines):
+            record["problems"].append("btrfs scrub で誤りがありました: " + " / ".join(lines[-6:]))
+        else:
+            record["notes"].append("btrfs scrub: " + " / ".join(x for x in lines if x.startswith(("Total to scrub", "Duration", "Error summary"))))
+    else:
+        for d in days_in(dest):
+            r = subprocess.run(["sha256sum", "--quiet", "--strict", "-c", "SHA256SUMS"], cwd=os.path.join(dest, d),
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+            if r.returncode:
+                record["problems"].append(f"{d} の SHA256SUMS と合いません: " + " ".join(r.stdout.split("\n")[:3]))
+        record["notes"].append(f"{len(days_in(dest))} 日分を sha256sum -c で確かめました")
+    return finish(cfg, record, dest)
 
 
 # ---------- trying it, before anything is narrowed ----------
@@ -681,13 +746,14 @@ def age_hours(record):
     return (datetime.datetime.now().astimezone() - end).total_seconds() / 3600
 
 
-def miru(cfg, folder, max_age_hours, kurabe_max_age_days, do_notify):
+def miru(cfg, folder, max_age_hours, kurabe_max_age_days, kensa_max_age_days, do_notify):
     """Shows toru.json and kurabe.json of a folder (the status folder here, or where the
     reports are received) and, with the limits, treats a result that is too old as a stop."""
     texts, ok = [], True
-    for kind, limit, what in (("toru", max_age_hours, "控え"), ("kurabe", kurabe_max_age_days * 24, "戻して比べるの")):
+    for kind, limit, what in (("toru", max_age_hours, "控え"), ("kurabe", kurabe_max_age_days * 24, "戻して比べるの"),
+                              ("kensa", kensa_max_age_days * 24, "盤を調べた")):
         record, stale = load(os.path.join(folder, kind + ".json"))
-        if kind == "kurabe" and not record and not limit:
+        if kind != "toru" and not record and not limit:
             continue
         age = age_hours(record) if record else None
         if record and limit and (age is None or age > limit):
@@ -743,7 +809,9 @@ def main():
     m.add_argument("--dir", help="結果のフォルダー(既定は設定の status_dir。報告を受ける所でも使える)")
     m.add_argument("--max-age-hours", type=float, default=0, help="控えの結果がこれより古いと、止まっていると見る")
     m.add_argument("--kurabe-max-age-days", type=float, default=0, help="戻して比べた結果がこれより古いと、止まっていると見る")
+    m.add_argument("--kensa-max-age-days", type=float, default=0, help="盤を調べた結果がこれより古いと、止まっていると見る")
     m.add_argument("--notify", action="store_true", help="NG か古いときに notify_command を動かす")
+    sub.add_parser("kensa", help="盤の全部を読んで確かめる(btrfs scrub か sha256sum -c)。月に 1 度")
     o = sub.add_parser("utsusu", help="別の所に置く盤に、日々を写す")
     o.add_argument("--to", required=True, help="その盤の上のフォルダー")
     g = sub.add_parser("kagi", help="各機械の authorized_keys に置く 1 行")
@@ -757,12 +825,18 @@ def main():
     if a.cmd == "kurabe":
         return kurabe(cfg, a.day, a.machine, a.path)
     if a.cmd == "modosu":
+        problem = disk_problem(cfg, cfg["dest"])
+        if problem:
+            print(problem)
+            return 1
         day = a.day or latest_good_day(cfg["dest"])
         rc, err = modosu(cfg["dest"], day, a.machine, a.path, a.to)
         print(err or f"{day} の {a.machine}:{a.path} を {a.to} に戻しました")
         return rc
     if a.cmd == "miru":
-        return miru(cfg, a.dir or cfg["status_dir"], a.max_age_hours, a.kurabe_max_age_days, a.notify)
+        return miru(cfg, a.dir or cfg["status_dir"], a.max_age_hours, a.kurabe_max_age_days, a.kensa_max_age_days, a.notify)
+    if a.cmd == "kensa":
+        return kensa(cfg)
     if a.cmd == "utsusu":
         rc, text = utsusu(cfg, a.to)
         print(text)

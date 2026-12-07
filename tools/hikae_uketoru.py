@@ -6,8 +6,8 @@ which runs as root on the backup machine and should stay small.
 
     python3 hikae_uketoru.py --out DIR --token-file FILE [--host 127.0.0.1] [--port 8430]
 
-POST /report with "Authorization: Bearer <token>" writes DIR/toru.json or
-DIR/kurabe.json (the last result) and DIR/<day>-<kind>.json; GET /report gives
+POST /report with "Authorization: Bearer <token>" writes DIR/toru.json,
+DIR/kurabe.json or DIR/kensa.json (the last result) and DIR/<day>-<kind>.json; GET /report gives
 toru.json back. A timer on the same machine runs
 `hikae.py miru --dir DIR --max-age-hours 26 --notify` to tell a person when
 the backups stop. Only the standard library is used.
@@ -20,7 +20,7 @@ import os
 import re
 
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-KINDS = ("toru", "kurabe")
+KINDS = ("toru", "kurabe", "kensa")
 
 
 def serve(out, token, host, port):

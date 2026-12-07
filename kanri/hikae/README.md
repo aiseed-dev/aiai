@@ -13,7 +13,7 @@
 | **時を遡れる。** 間違って消したことや、暗号化して脅す攻撃には、何日も後に気づきます | 1 日に 1 つのフォルダーを、2 週間は毎日、2 か月までは週に 1 つ、その後は月に 1 つ取っておきます。写し先が btrfs なら、1 つの木に写し、毎晩、読むだけのスナップショットにします。毎日少し替わる大きなファイル(データベースの書き出し、メールの箱)も、替わった所だけが増えます。btrfs でなければ、前の日と同じファイルを前の日の物へのハードリンクにします。欠けのあった夜の後は、古い日を消しません |
 | **人が見ないで長く動き、止まったら届ける。** 黙って止まるのが、一番悪いことです | 毎回の結果を `toru.json`、`kurabe.json` に書き、控えの外の受け口に送れます。欠けたときは `notify_command` が動きます。結果が届かなくなったことは、受け口の側の `miru --max-age-hours` が見つけます |
 | **一番悪いときに開けられる。** 要るのは、元が壊れたときです | 盤は暗号化せず、物として守ります。写しはふつうのファイルで、機械の上と同じ場所の形です。btrfs のスナップショットも、ふつうのフォルダーとして見えます。日ごとの `SHA256SUMS` は `sha256sum -c` で確かめられ、戻すのは `rsync` か `cp` でできます。このソフトが無くても戻せます |
-| **写しが正しい形である。** データベースは、書かれている途中に写すと、壊れた写しになります | データベースは、持つ側がアプリの手で書き出してから写します。新しく写した SQLite のファイルは `PRAGMA quick_check` で確かめます。空の写しは欠けにします。その日がすべてそろったかを、日ごとの `kiroku.json` に書きます |
+| **写しが正しい形である。** データベースは、書かれている途中に写すと、壊れた写しになります | データベースは、持つ側がアプリの手で書き出してから写します。新しく写した SQLite のファイルは `PRAGMA quick_check` で確かめます。空の写しは欠けにします。その日がすべてそろったかを、日ごとの `kiroku.json` に書きます。盤は、月に 1 度、全部を読んで確かめます(`kensa`。btrfs なら `btrfs scrub`)。`kurabe` が読むのは最後の日だけなので、古い日にしか無い所の傷みは、これで見つけます |
 | **写すのは、作り直せない物だけ。** 機械は入れ直す手順で作り直し、コードは別の置き場にあります | 写す物の一覧は、プログラムにも設定にも書きません。データを持つ側が、データのある機械に宣言を置きます |
 | **小さく、読める。** 控えのソフトは全部のデータを読めるので、一番重い権限を持ちます | 控えの機械で root で動くのは `hikae.py` の 1 つのファイルだけです。外の部品を使いません。報告の受け口(`hikae_uketoru.py`)は、別のファイルにして、別の機械で動かします |
 
@@ -55,12 +55,16 @@
 sudo apt install btrfs-progs
 sudo mkfs.btrfs -L hikae /dev/sdX
 sudo mkdir -p /srv/hikae
-echo 'LABEL=hikae /srv/hikae btrfs compress=zstd,noatime 0 0' | sudo tee -a /etc/fstab
+echo 'LABEL=hikae /srv/hikae btrfs compress=zstd,noatime,nofail,x-systemd.device-timeout=10s 0 0' | sudo tee -a /etc/fstab
 sudo mount /srv/hikae
 ```
 
+`nofail` があるので、HDD が壊れても、控えの機械は止まらずに起動し、ssh で入れます。HDD がつながっていない夜は、
+`/srv/hikae` が OS の盤の上のただのフォルダーになります。そのときは、OS の盤を埋めないよう、写さずに欠けとして
+知らせます。設定の `layout = "btrfs"` があると、btrfs でない盤にも写しません。
+
 別の場所に置く盤も、同じように btrfs にします(つなぐ所は `/etc/fstab` に書かず、つないだときに `mount` します)。
-盤を btrfs にしないときは、ハードリンクの形で動きます。
+盤を btrfs にしないときは、設定を `layout = "hardlink"` にすると、ハードリンクの形で動きます。
 
 ### 2. 控えの機械に、プログラムと設定を置く
 
@@ -117,19 +121,20 @@ sudo python3 /usr/local/sbin/hikae.py kurabe
 sudo python3 /usr/local/sbin/hikae.py miru
 ```
 
+HDD がつながっていないと、`toru` は写さずに「盤がつながっていません」と出します。
 `/srv/hikae/<日付>/<機械>/` の下に、機械と同じ場所の形で写ります。`kurabe` は、その日を `/srv/hikae/.kurabe/` に
 戻し、`SHA256SUMS` で確かめ、元の機械と中身を比べてから、戻した物を消します。元は読むだけです。違ったファイルの名前は
 `kurabe.json` に入り、`miru` と受け口に届きます。`--day`、`--machine`、`--path` で、1 日、1 つの機械、1 つの場所に絞れます。
 
-### 7. 毎晩写し、毎週戻す
+### 7. 毎晩写し、毎週戻し、毎月盤を調べる
 
 ```bash
-sudo install -m 644 kanri/hikae/hikae.service kanri/hikae/hikae.timer kanri/hikae/hikae-kurabe.service kanri/hikae/hikae-kurabe.timer /etc/systemd/system/
+sudo install -m 644 kanri/hikae/hikae*.service kanri/hikae/hikae*.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now hikae.timer hikae-kurabe.timer
+sudo systemctl enable --now hikae.timer hikae-kurabe.timer hikae-kensa.timer
 ```
 
-写すのは毎晩 3 時、戻して比べるのは毎週日曜の 5 時です。
+写すのは毎晩 3 時、戻して比べるのは毎週日曜の 5 時、盤を調べるのは毎月 1 日の 6 時です。
 
 ### 8. 結果を外に出し、止まったら届ける
 
@@ -144,10 +149,10 @@ python3 tools/hikae_uketoru.py --out /var/lib/hikae-uketori --token-file /etc/hi
 フォルダーに、最後の `toru.json`、`kurabe.json` と、日ごとの物が入ります。
 
 受け口の機械では、毎朝、次を timer で動かします。控えの結果が 26 時間より古いとき、戻して比べた結果が 8 日より
-古いとき、欠けがあったときに、設定の `notify_command` が結果の文を受け取って動きます。
+古いとき、盤を調べた結果が 32 日より古いとき、欠けがあったときに、設定の `notify_command` が結果の文を受け取って動きます。
 
 ```bash
-python3 tools/hikae.py --config /etc/hikae/shirase.toml miru --dir /var/lib/hikae-uketori --max-age-hours 26 --kurabe-max-age-days 8 --notify
+python3 tools/hikae.py --config /etc/hikae/shirase.toml miru --dir /var/lib/hikae-uketori --max-age-hours 26 --kurabe-max-age-days 8 --kensa-max-age-days 32 --notify
 ```
 
 `shirase.toml` には `notify_command` だけを書きます。その機械で人に届く物(メールを出す命令など)にします。
@@ -185,5 +190,5 @@ sudo python3 /usr/local/sbin/hikae.py utsusu --to /media/soto/hikae
 sudo umount /media/soto
 ```
 
-btrfs のときは、前に写した日との違いだけを `btrfs send` で送ります。btrfs でないときは、`rsync -H` で、日ごとの
+写す先が OS の盤や控えの盤の上なら(別の盤がつながっていないなら)、写しません。btrfs のときは、前に写した日との違いだけを `btrfs send` で送ります。btrfs でないときは、`rsync -H` で、日ごとの
 ハードリンクを保って写します。どちらも、取っておく日は控えの盤と同じです。
