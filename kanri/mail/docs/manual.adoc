@@ -171,22 +171,21 @@ DKIM の鍵(`/etc/opendkim/keys`)と、利用者のパスワード(`/etc/dovecot
 . 利用者のパスワードを、上の「4.2 足す」で作り直し、メールのアプリに入れ直す。
 . 箱を、写しから `/var/vmail` に戻し、`sudo chown -R vmail:vmail /var/vmail` を打つ。
 
-== 8. 家の外から読む(WireGuard を入れる)
+== 8. 家の外から読む(993 と 465 を開ける)
 
-読む口(993)と送る口(465)は、家の網の中でしか使えません。家の外で読み、送るために、deb2 に WireGuard を入れ、
-スマートフォンと Mac をつなぎます。形は、設計書の「設定」の 4 です。口を外に開くのは、UDP 51820 の 1 つだけです。
-993 と 465 は、外に開きません。
-
-鍵の値は、このリポジトリにも、AI にも渡しません。`<…>` は、入れるときの値です。
+読む口(993)と送る口(465)を、外に開けます。開ける前に、利用者のパスワードが、4.1 の作り方(`openssl rand`)で
+作った物かを確かめます。覚えやすい言葉なら、4.1 で作り直します。
 
 === 8.1 ルーター
 
-家のルーターで、外から来る UDP 51820 を deb2 に向けます。RTX830 では、今の NAT の番号に、静的な IP マスカレードを
-1 行足し、外から入る向きの `ip filter` に、UDP 51820 を通す行を足します。
+家のルーターで、外から来る 993 と 465 を deb2 に向けます。RTX830 では、今の NAT の番号に静的な IP マスカレードを
+足し、外から入る向きの `ip filter` に、通す行を足します。
 
 ----
-nat descriptor masquerade static <NAT の番号> <空いている番号> <deb2 の番地> udp 51820
-ip filter <空いているフィルターの番号> pass * <deb2 の番地> udp * 51820
+ip filter <空いている番号 1> pass * <deb2 の番地> tcp * 993
+ip filter <空いている番号 2> pass * <deb2 の番地> tcp * 465
+nat descriptor masquerade static <NAT の番号> <空いている番号 3> <deb2 の番地> tcp 993
+nat descriptor masquerade static <NAT の番号> <空いている番号 4> <deb2 の番地> tcp 465
 ----
 
 足したフィルターの番号を、外の口の `secure filter in` の並びの先頭に入れます。PPPoE でつないでいれば、`pp select <番号>` の
@@ -198,86 +197,15 @@ ip filter <空いているフィルターの番号> pass * <deb2 の番地> udp 
 
 [source,bash]
 ----
-sudo apt install wireguard-tools unbound
-sudo sh -c 'umask 077; wg genkey > /etc/wireguard/deb2.key; wg pubkey < /etc/wireguard/deb2.key > /etc/wireguard/deb2.pub'
-sudo cat /etc/wireguard/deb2.pub
+sudo ufw allow 993/tcp
+sudo ufw allow 465/tcp
 ----
 
-`/etc/wireguard/wg0.conf` を、設計書の「設定」の 4 の形で作ります。秘密鍵は写さず、`PostUp` で `deb2.key` から
-読ませます。`[Peer]` は、8.3 で手元の機械の公開鍵ができてから足します。
+=== 8.3 公開の DNS
 
-[source,bash]
-----
-sudo tee /etc/wireguard/wg0.conf >/dev/null <<'EOF'
-[Interface]
-Address = 10.77.0.1/24
-ListenPort = 51820
-PostUp = wg set %i private-key /etc/wireguard/deb2.key
-EOF
-sudo chmod 600 /etc/wireguard/wg0.conf
-----
-
-`/etc/unbound/unbound.conf.d/wg0.conf` を作ります。WireGuard の中から `mail.aiseed.dev` を聞かれたら `10.77.0.1` を返し、
-ほかの名前は外に聞きに行きます。
-
-----
-server:
-    interface: 10.77.0.1
-    ip-freebind: yes
-    access-control: 10.77.0.0/24 allow
-    local-data: "mail.aiseed.dev. A 10.77.0.1"
-----
-
-[source,bash]
-----
-sudo systemctl enable --now wg-quick@wg0
-sudo unbound-checkconf && sudo systemctl restart unbound
-----
-
-deb2 の防火壁(ufw)は、993 と 465 を家の網からだけ通しています。WireGuard の中から来る番地(`10.77.0.0/24`)は
-家の網ではないので、`wg0` から入る物を別に通します。
-
-[source,bash]
-----
-sudo ufw allow 51820/udp
-sudo ufw allow in on wg0 to any port 53
-sudo ufw allow in on wg0 to any port 993 proto tcp
-sudo ufw allow in on wg0 to any port 465 proto tcp
-----
-
-=== 8.3 スマートフォンと Mac
-
-App Store(Mac は Mac App Store)の「WireGuard」を入れ、トンネルを新しく作り、鍵を作らせます。秘密鍵は、その機械から
-出しません。
-
-[cols="1,3",options="header"]
-|===
-|項目 |値
-|Addresses |スマートフォンは `10.77.0.11/32`、Mac は `10.77.0.12/32`
-|DNS servers |`10.77.0.1`
-|Peer の Public key |`deb2.pub` の中身
-|Endpoint |`<家の固定の番地>:51820`
-|Allowed IPs |`10.77.0.1/32`
-|On-Demand |モバイル通信と Wi-Fi で入れ、家の Wi-Fi の名前だけを外す
-|===
-
-家の Wi-Fi では WireGuard を使いません。ルーターの `dns static` が `mail.aiseed.dev` に家の中の番地を返すので、
-今のまま読めます。
-
-機械の公開鍵を、deb2 の `wg0.conf` の `[Peer]` に足し、`# <名前> <機械>` を書いて、読み直させます。
-
-[source,bash]
-----
-sudo systemctl restart wg-quick@wg0
-----
-
-メールのアプリの設定は、今のまま(`mail.aiseed.dev`、993 と 465)で替えません。
+Cloudflare の DNS に、`mail` の A の記録を、家の固定の番地で足します。雲は灰色(DNS のみ)にします。
 
 === 8.4 確かめる
 
-. スマートフォンの Wi-Fi を切り、モバイル通信だけにします。WireGuard がつながったことを、アプリで見ます。
-. メールのアプリで、受信の箱を読み直します。Gmail から 1 通送り、届くことを見ます。
-. スマートフォンから Gmail へ 1 通送り、届くことを見ます。
-. deb2 で `sudo wg show wg0` を打ち、その機械の `latest handshake` が新しいことを見ます。
-
-止めた機械は、`wg0.conf` から `[Peer]` を消し、`sudo systemctl restart wg-quick@wg0` を打ちます。
+スマートフォンの Wi-Fi を切り、モバイル通信だけで、受信の箱を読み直し、Gmail へ 1 通送り、Gmail から 1 通届くことを
+見ます。メールのアプリの設定は、今のまま(`mail.aiseed.dev`、993 と 465)で替えません。
