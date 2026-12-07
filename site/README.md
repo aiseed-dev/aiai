@@ -18,7 +18,7 @@
 | `test_kiroku.py` | 記録の読み方の確かめ |
 | `app/assets/` | アプリが持ち歩く物。`kangaekata.md`(考え方)、`news/*.adoc`(お知らせ)、`skills/`(各フォルダーの `SKILL.md` の写し。`make_assets.py` が作り、リポジトリには入れません) |
 | `make_assets.py` | 各フォルダーの `SKILL.md` を `app/assets/skills/` に写します。標準ライブラリだけ |
-| `server.py` | `/` で `public/` のページ、`/skills/<名前>.zip` で手引きの ZIP、`/app/` で Flet の画面、`AIAI_TAMESHI=1` なら `/tameshi` で「作る」の API(`tameshi/server.py`)、`AIAI_SAGASU=vertex` なら `/api/sagasu` でサイトの中の検索(Gemini が目録の番号を選ぶだけ)、`SOUDAN_MODELS` があれば `/soudan/` でセカンドオピニオンのサーバーを出します。`/katsuyou.html` は `/tsukaikata.html` へ送ります |
+| `server.py` | `/` で `public/` のページ、`/skills/<名前>.zip` で手引きの ZIP、`/app/` で Flet の画面、`AIAI_TAMESHI=1` なら `/tameshi` で「作る」の API(`tameshi/server.py`)、`AIAI_SAGASU=1` なら `/api/sagasu` でサイトの中の検索(Gemini が目録の番号を選ぶだけ。`GOOGLE_API_KEY` があれば無料の Gemini API、無ければ Vertex AI)、`SOUDAN_MODELS` があれば `/soudan/` でセカンドオピニオンのサーバーを出します。`/katsuyou.html` は `/tsukaikata.html` へ送ります |
 | `gemini.py` | Vertex AI の Gemini を、VM のサービスアカウントで呼びます(鍵を置かない)。標準ライブラリだけ |
 | `sagasu.js`、`kaiseki-aiai.js` | 探すのページのスクリプトと、aiai の出来事(読んだ見出し、押したリンクなど)を kaiseki に送るスクリプト |
 | `figures/` | 考え方のページの図(SVG) |

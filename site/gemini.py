@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Gemini on Google Cloud (Vertex AI), called by REST with the machine's
-service account, so no key is kept on the server. Used by the site's
-features that run on the server: the guide dialogue and the news of
-tameshi/server.py, and the automatic fixes of tools/kaiseki_jidou.py.
-Only the standard library is used.
+"""Gemini, called by REST: with GOOGLE_API_KEY set, the Gemini API (a key
+from a project without billing stays in the free tier); otherwise Vertex AI
+on Google Cloud with the machine's service account. Used by the site's
+features that run on the server: the site search of site/server.py, the
+guide dialogue and the news of tameshi/server.py, and the automatic fixes
+of tools/kaiseki_jidou.py. Only the standard library is used.
 
     text, sources = generate(contents, system="...", search=True)
     png = image("スマートフォンの画面の絵 ...")
@@ -23,6 +24,7 @@ import urllib.request
 
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
 IMAGE_MODEL = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-nano-banana-2.1")
+KEY = os.environ.get("GOOGLE_API_KEY", "")
 META = "http://metadata.google.internal/computeMetadata/v1/"
 _token = {"value": "", "until": 0.0}
 _lock = threading.Lock()
@@ -60,11 +62,16 @@ def _post(model, body, timeout, waits=(5, 20)):
     """The answer; when the model is busy (429, 503), it waits and asks again, once per wait."""
     for n in range(len(waits) + 1):
         try:
-            project = _meta("project/project-id")
-            url = (f"https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/"
-                   f"publishers/google/models/{model}:generateContent")
+            if KEY:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+                auth = {"x-goog-api-key": KEY}
+            else:
+                project = _meta("project/project-id")
+                url = (f"https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/"
+                       f"publishers/google/models/{model}:generateContent")
+                auth = {"Authorization": f"Bearer {_bearer()}"}
             req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
-                                         headers={"Authorization": f"Bearer {_bearer()}", "Content-Type": "application/json"})
+                                         headers=auth | {"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return json.load(r)
         except urllib.error.HTTPError as e:
@@ -87,7 +94,8 @@ def image(prompt, model=None):
     raise GeminiError("絵ができませんでした")
 
 
-def generate(contents, system="", search=False, schema=None, max_tokens=8192, temperature=0.3, model=None, timeout=180):
+def generate(contents, system="", search=False, schema=None, max_tokens=8192, temperature=0.3, model=None, timeout=180,
+             waits=(5, 20)):
     """(text, sources) of one answer. schema, a JSON schema, asks for JSON of that shape."""
     body = {"contents": [{"role": c["role"], "parts": [{"text": c["text"]}]} for c in contents],
             "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens}}
@@ -97,7 +105,7 @@ def generate(contents, system="", search=False, schema=None, max_tokens=8192, te
         body["tools"] = [{"google_search": {}}]
     if schema:
         body["generationConfig"] |= {"responseMimeType": "application/json", "responseSchema": schema}
-    answer = _post(model or MODEL, body, timeout)
+    answer = _post(model or MODEL, body, timeout, waits)
     cands = answer.get("candidates") or [{}]
     parts = cands[0].get("content", {}).get("parts", [])
     text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()

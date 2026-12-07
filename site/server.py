@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Serves the aiai site: the pages built into public/ by make_site.py (the
 top page, the skills, the thinking, the news) at /, each skill's ZIP at
-/skills/<name>.zip, the site search's AI at /api/sagasu (AIAI_SAGASU=vertex),
+/skills/<name>.zip, the site search's AI at /api/sagasu (AIAI_SAGASU=1),
 trying aiai with Gemini after signing in at /tameshi (AIAI_TAMESHI=1,
 tameshi/server.py), the Flet app (app/main.py) at /app/, and, when
 SOUDAN_MODELS is set, the second-opinion server (soudan/server.py) at /soudan/.
@@ -20,8 +20,6 @@ import json
 import re
 import threading
 import time
-import urllib.error
-import urllib.request
 import zipfile
 import os
 import sys
@@ -32,6 +30,8 @@ from fastapi.staticfiles import StaticFiles
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import gemini  # noqa: E402
 
 
 def skill_zip(name, root=False):
@@ -52,20 +52,19 @@ def skill_zip(name, root=False):
 class Sagasu:
     """The AI of the site search: given the words a reader searched, it picks
     the pages that fit from the search index (public/sagasu.json) and writes no
-    answer. Gemini 3.8 Flash on Google Cloud (Vertex AI), called by REST with
-    the VM's service account, so no key is kept; set AIAI_SAGASU=vertex to use
-    it. Elsewhere, and when a limit is reached, it picks nothing and the page
+    answer. Gemini 3.8 Flash through site/gemini.py (the free Gemini API with
+    GOOGLE_API_KEY, or Vertex AI on Google Cloud); set AIAI_SAGASU to use it.
+    Elsewhere, and when a limit is reached, it picks nothing and the page
     shows only the pages with the words in them. Searches are not logged here;
     the page records them (kaiseki)."""
 
-    MODEL = "gemini-3.8-flash"
     PER_MINUTE, PER_DAY = 30, 3000
-    META = "http://metadata.google.internal/computeMetadata/v1/"
+    HITS = {"type": "object", "properties": {"hits": {"type": "array", "items": {"type": "integer"}}}}
 
-    def __init__(self, index_path, on=os.environ.get("AIAI_SAGASU") == "vertex"):
+    def __init__(self, index_path, on=bool(os.environ.get("AIAI_SAGASU"))):
         self.index_path, self.on = index_path, on
         self.lock = threading.Lock()
-        self.cache, self.calls, self.token = {}, [], (None, 0)
+        self.cache, self.calls = {}, []
         self.index, self.mtime = [], 0
 
     def entries(self):
@@ -75,18 +74,6 @@ class Sagasu:
                 self.index, self.mtime = json.load(f), m
             self.cache.clear()
         return self.index
-
-    def meta(self, path):
-        req = urllib.request.Request(self.META + path, headers={"Metadata-Flavor": "Google"})
-        return urllib.request.urlopen(req, timeout=5).read().decode()
-
-    def bearer(self):
-        tok, until = self.token
-        if not tok or time.time() > until - 60:
-            d = json.loads(self.meta("instance/service-accounts/default/token"))
-            tok, until = d["access_token"], time.time() + d["expires_in"]
-            self.token = (tok, until)
-        return tok
 
     def allowed(self):
         now = time.time()
@@ -114,20 +101,12 @@ class Sagasu:
             '{"hits": [番号, ...]} の形にしてください。\n\n'
             f"探した言葉: {q}\n\n目録:\n{pages}"
         )
-        body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0, "maxOutputTokens": 2048, "responseMimeType": "application/json"}}
         try:
-            project = self.meta("project/project-id")
-            url = (f"https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/"
-                   f"publishers/google/models/{self.MODEL}:generateContent")
-            req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={
-                "Authorization": f"Bearer {self.bearer()}", "Content-Type": "application/json"})
-            res = json.load(urllib.request.urlopen(req, timeout=30))
-            parts = res.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-            text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+            text, _ = gemini.generate([{"role": "user", "text": prompt}], schema=self.HITS, max_tokens=2048,
+                                      temperature=0, timeout=30, waits=())
             m = re.search(r"\{.*\}", text, re.S)
             hits = [i for i in json.loads(m[0]).get("hits", []) if isinstance(i, int) and 0 <= i < len(index)][:5] if m else []
-        except (urllib.error.URLError, OSError, ValueError, KeyError):
+        except (gemini.GeminiError, ValueError, KeyError):
             return []
         with self.lock:
             if len(self.cache) > 1000:
