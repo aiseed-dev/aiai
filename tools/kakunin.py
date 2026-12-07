@@ -34,7 +34,7 @@ import urllib.parse
 import urllib.request
 
 # A URL ends at the [ of an adoc link (https://…[text]) and at full-width brackets
-URL = re.compile(r"https?://[^\s)(<>\"'`、。,|\]\[（）]+")
+URL = re.compile(r"https?://[^\s)(<>\"'`、。,|\]\[（）「」]+")
 CHECKED = re.compile(r"(\d{4}-\d{2}-\d{2}) に確かめ")
 HEADING = re.compile(r"^(#{1,6} |={1,6} |\.[^\s.])")
 # Addresses in examples and settings, and links to our own repositories and
