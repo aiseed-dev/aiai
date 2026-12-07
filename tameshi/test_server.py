@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tries server.py: sign-in with the fake Google of moushikomi/fake_id.py and
+"""Tries server.py: registering and signing in with an ID and a password, and
 the test account, the dialogue with a guide, the dialogue on improving, the
 design and test-procedure jobs from uploaded materials, and the limits, with
 a fake Gemini.
@@ -13,16 +13,11 @@ import sys
 import tempfile
 import time
 import unittest
-import urllib.parse
 import zipfile
 
 from fastapi.testclient import TestClient
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "moushikomi"))
-import fake_id  # noqa: E402
-from fake_id import code  # noqa: E402
-
 sys.path.insert(0, HERE)
 import server  # noqa: E402
 
@@ -70,18 +65,16 @@ def design_files():
 class ServerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.fake, self.env = fake_id.start(self.tmp.name)
-        self.env |= {"BASE_URL": "https://aiai.example/tameshi", "RETURN_URLS": PAGE,
+        self.env = {"BASE_URL": "https://aiai.example/tameshi", "RETURN_URLS": PAGE,
                      "DB": os.path.join(self.tmp.name, "t.db"), "TAMESHI_TEST_ID": "shinsa",
                      "TAMESHI_TEST_PASSWORD": "kakunin-no-tame", "TAMESHI_CHAT_PER_DAY": "3",
-                     "TAMESHI_DAY_LIMIT": "5",
+                     "TAMESHI_DAY_LIMIT": "5", "TAMESHI_REGISTER_PER_DAY": "100",
                      "TAMESHI_APPROVED": os.path.join(self.tmp.name, "approved.txt")}
         self.gemini = FakeGemini()
         self.app = server.create_app(self.env, model=self.gemini, run=lambda fn: fn())
         self.c = TestClient(self.app, follow_redirects=False)
 
     def tearDown(self):
-        self.fake.shutdown()
         self.app.state.db.db.close()
         self.tmp.cleanup()
 
@@ -90,16 +83,22 @@ class ServerTest(unittest.TestCase):
         with open(self.env["TAMESHI_APPROVED"], "a", encoding="utf-8") as f:
             f.write("".join(line + "\n" for line in lines))
 
-    def google(self, sub, approved=True):
-        """Signs in as a person with Google (the verified address is <sub>@example.jp); approved unless said not."""
-        email = f"{sub}@example.jp"
+    @staticmethod
+    def id_of(sub):
+        """The ID a person of the tests registers with: id-<sub>, so that a short name fits the form of an ID."""
+        return f"id-{sub}"
+
+    def person(self, sub, approved=True):
+        """Registers the ID id-<sub> (or signs in with it, if it is registered) and returns the header of the
+        session; approved (local:id-<sub>) unless said not."""
+        uid, password = self.id_of(sub), "himitsu-no-pass"
         if approved:
-            self.approve(f"google:{email}")
-        r = self.c.get("/login/google", params={"next": PAGE})
-        q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(r.headers["location"]).query))
-        r = self.c.get("/callback/google", params={"code": code(q["nonce"], sub, email, email_verified=True), "state": q["state"]})
-        one = urllib.parse.parse_qs(urllib.parse.urlsplit(r.headers["location"]).query)["code"][0]
-        return {"Authorization": "Bearer " + self.c.post("/api/session", json={"code": one}).json()["token"]}
+            self.approve(f"local:{uid}")
+        r = self.c.post("/api/register", json={"id": uid, "password": password})
+        if r.status_code == 409:
+            r = self.c.post("/api/login", json={"id": uid, "password": password})
+        self.assertEqual(r.status_code, 200, r.text)
+        return {"Authorization": "Bearer " + r.json()["token"]}
 
     def log_in_test(self, password="kakunin-no-tame"):
         return self.c.post("/api/login", json={"id": "shinsa", "password": password})
@@ -126,7 +125,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.c.get("/api/me", headers=h).json()["provider"], "test")
 
     def test_dialogue_reads_the_guide(self):
-        h = self.google("u1")
+        h = self.person("u1")
         r = self.chat(h)
         self.assertEqual(r.status_code, 200, r.text)
         contents, system, more = self.gemini.seen[-1]
@@ -136,11 +135,11 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.chat(h, guide="nai").status_code, 422)
 
     def test_limits_per_person_and_per_day(self):
-        h = self.google("u1")
+        h = self.person("u1")
         for _ in range(3):
             self.assertEqual(self.chat(h).status_code, 200)
         self.assertEqual(self.chat(h).status_code, 429)
-        g = self.google("u2")
+        g = self.person("u2")
         self.assertEqual(self.chat(g).status_code, 200)
         r = self.c.post("/api/kaizen", json={"messages": [{"role": "user", "text": "困っています"}]}, headers=g)
         self.assertEqual(r.status_code, 200, r.text)
@@ -174,14 +173,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.c.get(f"/api/jobs/{r.json()['id']}/file", params={"path": "../../t.db"}, headers=h).status_code, 404)
         z = zipfile.ZipFile(io.BytesIO(self.c.get(f"/api/jobs/{r.json()['id']}/zip", headers=h).content))
         self.assertIn("docs/manual.adoc", z.namelist())
-        # the test account is shared by reviewers, so it has no limit of one person's (a person with Google has: one a day)
+        # the test account is shared by reviewers, so it has no limit of one person's (a registered person has: one a day)
         self.assertEqual(self.job(h, "sekkei").status_code, 200)
-        g = self.google("u43")
+        g = self.person("u43")
         self.assertEqual(self.job(g, "sekkei").status_code, 200)
         self.assertEqual(self.job(g, "sekkei").status_code, 429)
 
     def test_thinking_how_to_improve_is_a_dialogue_on_step_3(self):
-        h = self.google("u6")
+        h = self.person("u6")
         designed = self.design_of(h)
         say = {"role": "user", "text": "先週との比べが無いのが不満です"}
         r = self.c.post("/api/kaizen", json={"messages": [say]}, headers=h)
@@ -199,7 +198,7 @@ class ServerTest(unittest.TestCase):
             self.assertNotIn("課題一覧: 課題を登録", self.gemini.seen[-1][1])
 
     def test_the_sample_needs_no_upload(self):
-        h = self.google("u9")
+        h = self.person("u9")
         r = self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h)
         self.assertEqual(r.status_code, 200, r.text)
         self.assertIn("こむぎ堂", self.gemini.seen[0][0][-1]["text"])
@@ -221,7 +220,7 @@ class ServerTest(unittest.TestCase):
         return r.json()["id"]
 
     def test_the_design_job_needs_materials(self):
-        h = self.google("u16")
+        h = self.person("u16")
         # the note alone is not enough: the SKILL.md is what says what to make
         r = self.c.post("/api/jobs", data={"kind": "sekkei", "note": "毎週の集計"}, headers=h)
         self.assertRefused(r, 422, "SKILL.md と参考の資料を選んでください")
@@ -232,7 +231,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.job(h, "sekkei", files=SKILL).status_code, 200)
 
     def test_a_new_job_replaces_the_earlier_finished_jobs_of_the_same_kind(self):
-        h = self.google("u60")
+        h = self.person("u60")
         k = self.design_of(h)
         a = self.c.post("/api/jobs", data={"kind": "tesuto", "sekkei": k}, headers=h).json()["id"]
         folder = lambda i: os.path.join(self.tmp.name, "jobs", i)
@@ -250,7 +249,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.c.get(f"/api/jobs/{b}", headers=h).status_code, 200)
 
     def test_the_refusals_of_a_job_say_what_is_missing(self):
-        h = self.google("u18")
+        h = self.person("u18")
         r = self.c.post("/api/jobs", data={"kind": "sekkei"}, headers=h)
         self.assertRefused(r, 422, "SKILL.md と参考の資料を選んでください")
         r = self.c.post("/api/jobs", data={"kind": "tesuto"}, headers=h)
@@ -262,7 +261,7 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.c.post("/api/jobs", data={"kind": kind}, headers=h).json()["detail"], "何をするかを選んでください")
 
     def test_the_counts_and_the_limits(self):
-        h = self.google("u19")
+        h = self.person("u19")
         left = self.c.get("/api/me", headers=h).json()["left"]
         self.assertEqual(left, {"chat": 3, "sekkei": 1, "tesuto": 2})
         for n in (1, 0):
@@ -271,19 +270,19 @@ class ServerTest(unittest.TestCase):
         r = self.job(h, "tesuto", files=design_files())
         self.assertRefused(r, 429, "今日の分(2 回)は使い終わりました。明日またどうぞ")
         # the limit is one person's: another person's own is not used
-        self.assertEqual(self.job(self.google("u20"), "tesuto", files=design_files()).status_code, 200)
+        self.assertEqual(self.job(self.person("u20"), "tesuto", files=design_files()).status_code, 200)
 
     def test_the_day_counts_both_kinds_among_all_the_jobs(self):
         self.restart(env={"TAMESHI_JOBS_PER_DAY": "2"}, run=lambda fn: fn())
-        self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=self.google("u21")).status_code, 200)
-        self.assertEqual(self.job(self.google("u22"), "tesuto", files=design_files()).status_code, 200)
-        r = self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=self.google("u23"))
+        self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=self.person("u21")).status_code, 200)
+        self.assertEqual(self.job(self.person("u22"), "tesuto", files=design_files()).status_code, 200)
+        r = self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=self.person("u23"))
         self.assertRefused(r, 429, "今日の受け付けは終わりました。明日またどうぞ")
         # the dialogue is not a job
-        self.assertEqual(self.chat(self.google("u23")).status_code, 200)
+        self.assertEqual(self.chat(self.person("u23")).status_code, 200)
 
     def test_the_test_procedure_reads_the_design_and_the_manual(self):
-        h = self.google("u30")
+        h = self.person("u30")
         designed = self.design_of(h)
         before = len(self.gemini.seen)
         r = self.c.post("/api/jobs", data={"kind": "tesuto", "sekkei": designed, "note": "スマートフォンで使う"}, headers=h)
@@ -305,14 +304,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(get("docs/test-kakunin.adoc").splitlines()[0], "= テストの手順の確かめ")
 
     def test_the_test_procedure_reads_materials_too(self):
-        h = self.google("u31")
+        h = self.person("u31")
         r = self.job(h, "tesuto", files=design_files())
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()["status"], "done")
         self.assertIn('<ファイル name="design.adoc">', self.gemini.seen[-2][0][-1]["text"])
 
     def test_the_test_procedure_needs_the_design_and_one_of_ones_own(self):
-        h = self.google("u32")
+        h = self.person("u32")
         designed = self.design_of(h)
         r = self.c.post("/api/jobs", data={"kind": "tesuto"}, headers=h)
         self.assertRefused(r, 422, "読ませる設計書とマニュアルを選ぶか、資料を選んでください")
@@ -320,7 +319,7 @@ class ServerTest(unittest.TestCase):
         r = self.c.post("/api/jobs", data={"kind": "tesuto", "mihon": "1"}, headers=h)
         self.assertRefused(r, 422, "読ませる設計書とマニュアルを選ぶか、資料を選んでください")
         # another person's design is no design at all
-        self.assertEqual(self.c.post("/api/jobs", data={"kind": "tesuto", "sekkei": designed}, headers=self.google("u33")).status_code, 404)
+        self.assertEqual(self.c.post("/api/jobs", data={"kind": "tesuto", "sekkei": designed}, headers=self.person("u33")).status_code, 404)
         # a job that is not a design (a test procedure that stopped, which is given back)
         self.gemini.fail = True
         stopped = self.c.post("/api/jobs", data={"kind": "tesuto", "sekkei": designed}, headers=h).json()["id"]
@@ -331,7 +330,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.c.get("/api/me", headers=h).json()["left"]["tesuto"], 2)
 
     def test_the_test_procedure_has_its_own_limit(self):
-        h = self.google("u34")
+        h = self.person("u34")
         designed = self.design_of(h)
         for n in (1, 0):
             self.assertEqual(self.c.post("/api/jobs", data={"kind": "tesuto", "sekkei": designed}, headers=h).status_code, 200)
@@ -340,7 +339,7 @@ class ServerTest(unittest.TestCase):
         self.assertRefused(r, 429, "今日の分(2 回)は使い終わりました。明日またどうぞ")
 
     def test_a_job_that_stops_is_not_counted_against_the_person(self):
-        h = self.google("u35")
+        h = self.person("u35")
         self.gemini.fail = True
         r = self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h)
         self.assertEqual(r.status_code, 200, r.text)
@@ -354,7 +353,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h).status_code, 429)
 
     def test_jobs_cut_off_by_a_restart_are_stopped_and_given_back(self):
-        h = self.google("u37")
+        h = self.person("u37")
         self.restart(run=lambda fn: None)  # the job is accepted but never run, as when the old process dies
         r = self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h)
         self.assertEqual(r.status_code, 200, r.text)
@@ -371,7 +370,7 @@ class ServerTest(unittest.TestCase):
 
     def test_a_stopped_job_counts_among_all_the_jobs_of_the_day(self):
         self.restart(env={"TAMESHI_JOBS_PER_DAY": "2"}, run=lambda fn: fn())
-        h = self.google("u36")
+        h = self.person("u36")
         self.gemini.fail = True
         for _ in range(2):  # each is given back to the person, so the person can ask again
             self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h).status_code, 200)
@@ -382,7 +381,7 @@ class ServerTest(unittest.TestCase):
 
     def test_replacing_earlier_jobs_does_not_get_around_the_limit_of_jobs(self):
         self.restart(env={"TAMESHI_JOBS_PER_DAY": "3", "TAMESHI_SEKKEI_PER_DAY": "10"}, run=lambda fn: fn())
-        h = self.google("u38")
+        h = self.person("u38")
         for _ in range(3):  # each new job deletes the finished one before it, so the table never holds more than one
             self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h).status_code, 200)
         self.assertEqual(len(self.c.get("/api/jobs", headers=h).json()["jobs"]), 1)
@@ -400,7 +399,7 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.chat(t).status_code, 200)
         for _ in range(2):  # and may ask for one design a day
             self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=t).status_code, 200)
-        g = self.google("u40")
+        g = self.person("u40")
         self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=g).status_code, 200)
         self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=g).status_code, 429)
 
@@ -417,8 +416,8 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.chat(t).json()["left"], 0)
         r = self.chat(t)
         self.assertRefused(r, 429, "今日の受け付けは終わりました。明日またどうぞ")
-        # a person who signed in with Google still has a limit of one's own, and is shown it
-        self.assertEqual(self.c.get("/api/me", headers=self.google("u41")).json()["left"]["chat"], 3)
+        # a registered person still has a limit of one's own, and is shown it
+        self.assertEqual(self.c.get("/api/me", headers=self.person("u41")).json()["left"]["chat"], 3)
 
     def test_the_test_account_is_limited_by_the_jobs_of_everyone(self):
         self.restart(env={"TAMESHI_DAY_LIMIT": "100", "TAMESHI_JOBS_PER_DAY": "2"}, run=lambda fn: fn())
@@ -433,8 +432,8 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.chat(t).status_code, 200)
 
     def test_the_test_account_s_jobs_are_kept_longer(self):
-        t, g = self.reviewer(), self.google("u42")
-        ids = {w: self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h).json()["id"] for w, h in (("test", t), ("google", g))}
+        t, g = self.reviewer(), self.person("u42")
+        ids = {w: self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h).json()["id"] for w, h in (("test", t), ("local", g))}
 
         def age(who, days):
             self.app.state.db.run("UPDATE jobs SET created = ? WHERE id = ?", (time.time() - days * 86400, ids[who]))
@@ -442,10 +441,10 @@ class ServerTest(unittest.TestCase):
         def shown(who, h):
             return self.c.get(f"/api/jobs/{ids[who]}", headers=h).status_code, os.path.isdir(os.path.join(self.tmp.name, "jobs", ids[who]))
 
-        self.assertEqual((shown("test", t), shown("google", g)), ((200, True), (200, True)))
-        age("test", 8), age("google", 8)  # a person's job goes after 7 days, the test account's does not
+        self.assertEqual((shown("test", t), shown("local", g)), ((200, True), (200, True)))
+        age("test", 8), age("local", 8)  # a person's job goes after 7 days, the test account's does not
         self.restart(run=lambda fn: fn())
-        self.assertEqual((shown("test", t), shown("google", g)), ((200, True), (404, False)))
+        self.assertEqual((shown("test", t), shown("local", g)), ((200, True), (404, False)))
         age("test", 59)
         self.restart(run=lambda fn: fn())
         self.assertEqual(shown("test", t), (200, True))
@@ -475,7 +474,7 @@ class ServerTest(unittest.TestCase):
         return lines
 
     def test_what_is_written_and_answered_is_kept_without_the_address(self):
-        h = self.google("u1")
+        h = self.person("u1")
         self.chat(h, text="毎朝、同じ表を作っています")
         self.c.post("/api/kaizen", json={"messages": [{"role": "user", "text": "表の並びが毎回ずれます"}]}, headers=h)
         self.c.post("/api/jobs", data={"kind": "sekkei", "note": "店の在庫"}, files=SKILL, headers=h)
@@ -488,27 +487,33 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(len({chat["who"], kaizen["who"], job["who"]}), 1)  # one person, one number
         with open(os.path.join(self.tmp.name, "kiroku", sorted(os.listdir(os.path.join(self.tmp.name, "kiroku")))[-1]), encoding="utf-8") as f:
             text = f.read()
-        self.assertNotIn("u1", text)  # neither the address nor the ID of the sign-in
-        self.assertNotEqual(self.kiroku_who(self.google("u2")), chat["who"])
+        self.assertNotIn(self.id_of("u1"), text)  # not the ID of the sign-in
+        self.assertNotIn("u1", text)
+        self.assertNotEqual(self.kiroku_who(self.person("u2")), chat["who"])
 
     def kiroku_who(self, h):
         self.chat(h)
         return self.kiroku()[-1]["who"]
 
     def test_the_record_is_kept_90_days_or_not_at_all(self):
-        h = self.google("u1")
+        h = self.person("u1")
         self.chat(h)
         folder = os.path.join(self.tmp.name, "kiroku")
         for name in ("2000-01-01.jsonl", "2999-01-01.jsonl"):
             open(os.path.join(folder, name), "w").close()
         self.restart(run=lambda fn: fn())
         self.c.get("/api/info")
-        self.chat(self.google("u2"))  # a call that signs in purges the old files
+        self.chat(self.person("u2"))  # a call that signs in purges the old files
         self.assertEqual(sorted(n for n in os.listdir(folder) if n.startswith(("2000", "2999"))), ["2999-01-01.jsonl"])
         before = len(self.kiroku())
         self.restart(env={"TAMESHI_KIROKU_DAYS": "0"}, run=lambda fn: fn())
-        self.chat(self.google("u3"))
+        self.chat(self.person("u3"))
         self.assertEqual(len(self.kiroku()), before)
+        for name in os.listdir(folder):  # no ID of a person in any file of the record
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                text = f.read()
+            for sub in ("u1", "u2", "u3"):
+                self.assertNotIn(self.id_of(sub), text)
 
     # ---- registering with an ID and a password, and the owner's approval ----------------------------------
 
@@ -523,7 +528,7 @@ class ServerTest(unittest.TestCase):
     def test_anyone_may_register_and_is_signed_in_at_once(self):
         h = self.local()
         me = self.c.get("/api/me", headers=h).json()
-        self.assertEqual((me["provider"], me["id"], me["email"], me["approved"], me["kaihatsu"]), ("local", "taro", "", False, False))
+        self.assertEqual(me, {"provider": "local", "id": "taro", "approved": False, "kaihatsu": False, "left": me["left"]})
         # the ID is put in small letters
         self.assertEqual(self.c.get("/api/me", headers=self.local("Hanako-2")).json()["id"], "hanako-2")
 
@@ -627,16 +632,6 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.chat(h).status_code, 403)
         self.assertEqual(self.chat({"Authorization": "Bearer " + self.log_in_test().json()["token"]}).status_code, 200)
 
-    def test_google_people_are_approved_by_their_verified_address(self):
-        h = self.google("u50", approved=False)
-        self.assertEqual(self.chat(h).status_code, 403)
-        self.approve("google:u50@example.jp")
-        self.assertEqual(self.chat(h).status_code, 200)
-        self.assertEqual(self.chat(self.google("u51", approved=False)).status_code, 403)
-        # the approval of the same name for another provider does not count
-        self.approve("apple:u51@example.jp", "local:u51")
-        self.assertEqual(self.chat(self.google("u51", approved=False)).status_code, 403)
-
     def test_the_test_account_is_always_approved(self):
         t = {"Authorization": "Bearer " + self.log_in_test().json()["token"]}
         self.assertEqual(self.c.get("/api/me", headers=t).json()["approved"], True)
@@ -645,9 +640,6 @@ class ServerTest(unittest.TestCase):
     def test_the_owner_s_list_shows_who_registered_and_who_is_approved(self):
         self.local("taro")
         self.local("jiro")
-        self.google("u60")  # approved by the helper
-        self.c.get("/api/me", headers=self.google("u61", approved=False))  # the first use of a session leaves a line of the person
-        self.c.get("/api/me", headers=self.google("u60"))
         self.approve("local:jiro")
         lines = server.users_report(self.env["DB"], self.env["TAMESHI_APPROVED"])
         table = [x.split("\t") for x in lines]
@@ -655,8 +647,7 @@ class ServerTest(unittest.TestCase):
         by = {row[0]: row for row in table[1:]}
         self.assertEqual((by["taro"][1], by["taro"][3], by["taro"][4]), ("local", "未承認", "local:taro"))
         self.assertEqual((by["jiro"][1], by["jiro"][3]), ("local", "承認済み"))
-        self.assertEqual((by["u60@example.jp"][1], by["u60@example.jp"][3], by["u60@example.jp"][4]), ("google", "承認済み", "google:u60@example.jp"))
-        self.assertEqual((by["u61@example.jp"][3], by["u61@example.jp"][4]), ("未承認", "google:u61@example.jp"))
+        self.assertEqual(sorted(by), ["jiro", "taro"])  # only the registered IDs
         self.assertRegex(by["taro"][2], r"^\d{4}-\d{2}-\d{2}$")
         # the command prints the same, from the files the server uses
         import subprocess
@@ -665,14 +656,42 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr[-300:])
         self.assertEqual(out.stdout.strip().splitlines(), lines)
 
+    def test_what_apple_and_google_sign_in_left_is_deleted_at_start(self):
+        h = self.person("u70")
+        kept = self.design_of(h)
+        db, now = self.app.state.db, time.time()
+        # what a server of before 2026-12-07 kept of a person who signed in with Google
+        db.run("CREATE TABLE people (provider TEXT, sub TEXT, email TEXT, created REAL, PRIMARY KEY (provider, sub))")
+        db.run("INSERT INTO people VALUES ('google', 'g1', 'g1@example.jp', ?)", (now,))
+        token = "google-no-session"
+        db.run("INSERT INTO sessions VALUES (?, 'google', 'g1', 'g1@example.jp', ?)", (server.ms.digest(token), now + 86400))
+        db.run("INSERT INTO codes VALUES ('c1', 'apple', 'a1', 'a1@example.jp', ?)", (now,))
+        db.run("INSERT INTO states VALUES ('s1', 'google', 'n1', ?, ?)", (PAGE, now))
+        db.run("INSERT INTO jobs VALUES ('gjob', 'google', 'g1', 'sekkei', 'done', '', '[]', ?, ?)", (now, now))
+        db.run("INSERT INTO uses VALUES ('2026-12-07', 'google', 'g1', 'sekkei', 1)")
+        folder = lambda i: os.path.join(self.tmp.name, "jobs", i)
+        os.makedirs(os.path.join(folder("gjob"), "docs"))
+        with open(os.path.join(folder("gjob"), "docs", "design.adoc"), "w", encoding="utf-8") as f:
+            f.write("= 設計書")
+        self.restart(run=lambda fn: fn())
+        db = self.app.state.db
+        self.assertIsNone(db.one("SELECT 1 FROM sqlite_master WHERE name = 'people'"))
+        for table in ("jobs", "uses", "sessions", "codes", "states"):
+            self.assertEqual(db.all(f"SELECT * FROM {table} WHERE provider IN ('google', 'apple')"), [], table)
+        self.assertFalse(os.path.exists(folder("gjob")))
+        self.assertEqual(self.c.get("/api/me", headers={"Authorization": "Bearer " + token}).status_code, 401)
+        # a registered person's job stays
+        self.assertEqual(self.c.get(f"/api/jobs/{kept}", headers=h).json()["status"], "done")
+        self.assertTrue(os.path.isdir(folder(kept)))
+
     def test_jobs_are_only_for_the_owner_and_the_allowed(self):
-        h = self.google("u1")
+        h = self.person("u1")
         jid = self.job(h, "sekkei", files=SKILL).json()["id"]
-        other = self.google("u2")
+        other = self.person("u2")
         self.assertEqual(self.c.get(f"/api/jobs/{jid}", headers=other).status_code, 404)
         self.assertEqual(self.job(h, "sekkei", files=[("files", ("a.sh", b"x", "text/plain"))]).status_code, 422)
         # a person the owner has not approved may not start a job
-        self.assertRefused(self.job(self.google("u3", approved=False), "sekkei"), 403, "承認されるまで、Gemini には頼めません")
+        self.assertRefused(self.job(self.person("u3", approved=False), "sekkei"), 403, "承認されるまで、Gemini には頼めません")
 
 
 if __name__ == "__main__":

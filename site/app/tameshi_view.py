@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The 作る tab of the aiai app: the steps of "度々聞いていることを、アプリにする"
-(rireki/SKILL.md) that Google Cloud's Gemini does for a person who signs in. It talks to
+(rireki/SKILL.md) that Gemini does for a person who signs in with an ID and a password. It talks to
 tameshi/server.py at /tameshi, with the fields, buttons and notices of tameshi/docs/design.adoc, 5.
 One stage is open at a time, the one named at the end of the address (/app/tameshi/<place>, the first
 stage when none); the buttons that carry a result on open the next one:
@@ -12,16 +12,14 @@ running. The stages can always be filled in and pressed; a button that asks Gemi
 person who is not signed in to the sign-in screen first (design 5.1). Signing in and registering are screens
 of their own, /app/tameshi/signin and /app/tameshi/touroku (design 5.7); a person who has done either returns
 to the stage that was open, with what was written still in it, and presses the button again.
-The sign-in with Google or Apple comes back to /app/tameshi/<place> with a one-time code in the
-address, which is traded for a session number. The session number is kept in the browser's or the app's
+The session number is kept in the browser's or the app's
 own storage (SharedPreferences, key aiai.tameshi.token, as in soudan_view.py), so a reload or reopening stays
 signed in until the server refuses it (401) or the person signs out; either removes it (design 5.6).
-On the phone only the test account signs in. Settings:
+Settings:
 
-    AIAI_TAMESHI_URL  the server as people reach it (default AIAI_SITE + /tameshi); sign-in links use it
+    AIAI_TAMESHI_URL  the server as people reach it (default AIAI_SITE + /tameshi)
                       (AIAI_TAMESHI=1 is another thing: it tells site/server.py to mount the server)
     AIAI_TAMESHI_API  the same server as this app reaches it, when that differs
-    AIAI_RETURN       the app's address, where sign-in comes back to (default AIAI_SITE + /app/)
 """
 import asyncio
 import fnmatch
@@ -37,8 +35,6 @@ from glyphs import preload
 SITE = os.environ.get("AIAI_SITE", "http://127.0.0.1:8020").rstrip("/")
 PUBLIC = (os.environ.get("AIAI_TAMESHI_URL") or SITE + "/tameshi").rstrip("/")
 API = os.environ.get("AIAI_TAMESHI_API", PUBLIC).rstrip("/")
-RETURN = (os.environ.get("AIAI_RETURN") or SITE + "/app/").rstrip("/") + "/"
-SIGN_IN = {"google": "Google でサインイン", "apple": "Apple でサインイン"}
 
 # The places of the flow that can be opened with /app/tameshi/<place>, by the name of the field
 PLACES = {"kaizen": "3 どう良くするかを考える", "sekkei": "6 設計書とマニュアルを作る", "tesuto": "8 テストの手順を作る"}
@@ -69,14 +65,14 @@ class ApiError(Exception):
 
 
 def place_of(route):
-    """(is this a route of the tab, the place named at its end, the one-time code) of an address.
+    """(is this a route of the tab, the place named at its end) of an address.
     The place is a stage of PLACES or one of the SCREENS, or empty."""
     parts = urllib.parse.urlsplit(route or "")
     segments = [s for s in parts.path.split("/") if s]
     if not segments or segments[0] != "tameshi":
-        return False, "", ""
+        return False, ""
     place = segments[1] if len(segments) > 1 and (segments[1] in PLACES or segments[1] in SCREENS) else ""
-    return True, place, dict(urllib.parse.parse_qsl(parts.query)).get("code", "")
+    return True, place
 
 
 def when(created):
@@ -156,20 +152,13 @@ class TameshiView:
     # ---- coming back from sign-in, and being sent to a place ---------------------------
 
     async def take_route(self, route):
-        """For a route of the tab: trades the code in it for a session number and strips the code;
-        returns whether the route was one of the tab."""
-        mine, place, code = place_of(route)
+        """For a route of the tab: notes the place it names; returns whether the route was one of the tab."""
+        mine, place = place_of(route)
         if not mine:
             return False
         self.screen = place if place in SCREENS else ""
         if place and not self.screen:
             self.aim = place
-        if code:
-            try:
-                await self.keep_token((await self.json("POST", "/api/session", json={"code": code}))["token"])
-            except ApiError:
-                pass
-            self.page.navigate("/tameshi" + (f"/{place}" if place else ""))  # takes the used code out of the address
         return True
 
     def current_root(self):
@@ -221,7 +210,7 @@ class TameshiView:
         me = self.me
         self.use_box.visible = me is not None
         if me:
-            self.who.value = "テストアカウント" if me["provider"] == "test" else (me["email"] or me.get("id") or me["provider"])
+            self.who.value = "テストアカウント" if me["provider"] == "test" else me["id"]
         self.enter(self.active)
         self.page.update()
 
@@ -240,9 +229,6 @@ class TameshiView:
         else:
             self.stage_note.value, self.stage_note.color = "", ft.Colors.ON_SURFACE_VARIANT
         self.stage_note.visible = bool(self.stage_note.value)  # empty, it would leave a gap under the title
-        for p, b in self.provider_buttons.items():
-            b.action = ft.OpenUrl(f"{PUBLIC}/login/{p}?" + urllib.parse.urlencode({"next": RETURN + "tameshi/" + place}), target=ft.UrlTarget.SELF)
-            b.visible = bool(self.page.web and self.info and p in self.info["providers"])
         self.update_left()
 
     async def open(self, place):
@@ -344,7 +330,7 @@ class TameshiView:
             try:
                 self.info = await self.json("GET", "/api/info")
             except ApiError as e:
-                self.info = {"providers": [], "test_login": False, "error": str(e)}
+                self.info = {"test_login": False, "error": str(e)}
         self.first_field = {}
         self.job_boxes = {}   # kind -> the column that lists the jobs of that kind
         self.job_notes = {}
@@ -370,13 +356,11 @@ class TameshiView:
 
     def build_screens(self):
         """The two screens of design 5.7, each a box of about 420 px in the middle."""
-        self.provider_buttons = {p: ft.FilledButton(t, visible=False) for p, t in SIGN_IN.items()}
         self.signin_error = ft.Text("", size=13, color=ft.Colors.ERROR, selectable=True)
         self.signin_id = ft.TextField(label="ID")
         self.signin_password = ft.TextField(label="パスワード", password=True, can_reveal_password=True,
                                             on_submit=lambda e: asyncio.create_task(self.log_in(e)))
         self.signin_root = self.screen_box("サインイン", [
-            ft.Column(list(self.provider_buttons.values()), spacing=8),
             self.signin_id, self.signin_password,
             ft.FilledButton("サインイン", on_click=self.log_in),
             self.signin_error,

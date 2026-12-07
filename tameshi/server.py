@@ -11,9 +11,10 @@ pictures. It
 is mounted at /tameshi by site/server.py; the screen is the 作る tab of the app (site/app/tameshi_view.py,
 at /app/tameshi).
 
-People sign in with Apple or Google (the sign-in of moushikomi/server.py).
-For reviewers who cannot use those, one test account signs in with an ID
-and a password. Each person has a number of uses a day, and everyone
+People register and sign in with an ID and a password; no e-mail address
+or other identifying information is asked for or kept, since what is about
+a person is for their own AI subscription, not for this site. One test
+account for the reviewers signs in the same way. Each person has a number of uses a day, and everyone
 together has a number of Gemini calls a day, so the site is not used up.
 What people write, Gemini's answers and the results of the jobs are kept
 in a record (TAMESHI_KIROKU), for the owner to have Gemini read and improve
@@ -21,7 +22,7 @@ aiai from: one JSON line each, with a number for the person in place of the
 ID or e-mail address. Settings come from environment variables, so no secret is in
 the repository:
 
-    BASE_URL, RETURN_URLS, GOOGLE_*, APPLE_*    as in moushikomi/server.py
+    BASE_URL, RETURN_URLS   as in moushikomi/server.py
     DB                      the SQLite file (default tameshi.db next to this file)
     TAMESHI_TEST_ID, TAMESHI_TEST_PASSWORD      the test account (both, or neither)
     TAMESHI_CHAT_PER_DAY    turns of the dialogue one person may have a day (default 30)
@@ -32,7 +33,7 @@ the repository:
                             together, from the table of jobs, so a stopped job counts too)
     TAMESHI_REGISTER_PER_DAY  people who may register with an ID and a password a day, in all (default 30)
     TAMESHI_APPROVED        the file of the people the owner approves, one a line (default approved.txt next
-                            to DB): google:<email>, apple:<email> or local:<ID>. It is read again whenever
+                            to DB): local:<ID>. It is read again whenever
                             a way to Gemini is called, so a line added counts at once. The test account is
                             always approved
     TAMESHI_JOBS            the folder of the jobs' files (default jobs/ next to DB);
@@ -46,9 +47,9 @@ the repository:
 A job that stops is not counted against the person: the count of its day is given back.
 
 Anyone may register with an ID and a password (POST /api/register; only a salted PBKDF2 value of the
-password is kept), or sign in with Apple or Google, but only the people in the approved file may ask
-Gemini (chat, kaizen, jobs); the others get a 403. `python3 tameshi/server.py users` lists who
-signed in or registered, and whether each is approved, for the owner to add to the file.
+password is kept), but only the people in the approved file may ask Gemini (chat, kaizen, jobs); the
+others get a 403. `python3 tameshi/server.py users` lists who registered, and whether each is approved,
+for the owner to add to the file.
 
 The test account is shared by the reviewers, so the limits of one person do not apply to it: only
 the limits of everyone together do (TAMESHI_JOBS_PER_DAY and TAMESHI_DAY_LIMIT), and what it is shown
@@ -103,8 +104,6 @@ SCHEMA = ms.SIGN_IN_SCHEMA + """
         CREATE TABLE IF NOT EXISTS uses (day TEXT, provider TEXT, sub TEXT, kind TEXT, n INTEGER,
             PRIMARY KEY (day, provider, sub, kind));
         CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, hash TEXT, salt TEXT, created REAL);
-        CREATE TABLE IF NOT EXISTS people (provider TEXT, sub TEXT, email TEXT, created REAL,
-            PRIMARY KEY (provider, sub));
 """
 
 CHAT_RULES = """あなたは、aiai のサイト(https://aiai.aiseed.dev/)の上で、下の手引きを読んで、この人と対話します。
@@ -197,7 +196,7 @@ def approved_names(path):
     return {x for x in (line.split("#")[0].strip().lower() for line in text.splitlines()) if x}
 
 
-def create_app(env=None, providers=None, model=None, run=None):
+def create_app(env=None, model=None, run=None):
     """model(contents, system=..., **more) -> (text, sources): Gemini unless
     given. run(fn) starts a job; a thread unless given (the tests run it at once)."""
     env = dict(os.environ if env is None else env)
@@ -205,7 +204,6 @@ def create_app(env=None, providers=None, model=None, run=None):
     returns = env.get("RETURN_URLS", "").split()
     tz = zoneinfo.ZoneInfo(env.get("TIMEZONE", "Asia/Tokyo"))
     db = ms.Store(env.get("DB") or os.path.join(HERE, "tameshi.db"), SCHEMA)
-    provs = providers if providers is not None else ms.providers_from(env)
     ask = model or gemini.generate
     test_id, test_password = env.get("TAMESHI_TEST_ID", ""), env.get("TAMESHI_TEST_PASSWORD", "")
     per_day = {"chat": int(env.get("TAMESHI_CHAT_PER_DAY", "30")), "sekkei": int(env.get("TAMESHI_SEKKEI_PER_DAY", "1")),
@@ -274,6 +272,14 @@ def create_app(env=None, providers=None, model=None, run=None):
         give_back(cut["provider"], cut["sub"], cut["kind"],
                   datetime.datetime.fromtimestamp(cut["created"], tz).date().isoformat())
 
+    # Apple and Google sign-in were taken away (2026-12-07): what they left, the e-mail addresses and the
+    # numbers of those accounts, is deleted
+    db.run("DROP TABLE IF EXISTS people")
+    for gone in db.all("SELECT id FROM jobs WHERE provider IN ('google', 'apple')"):
+        shutil.rmtree(os.path.join(jobs_dir, gone["id"]), ignore_errors=True)
+    for table in ("jobs", "uses", "sessions", "codes", "states"):
+        db.run(f"DELETE FROM {table} WHERE provider IN ('google', 'apple')")
+
     def remove_job(jid):
         """Deletes a job's files folder and its row."""
         shutil.rmtree(os.path.join(jobs_dir, jid), ignore_errors=True)
@@ -296,27 +302,18 @@ def create_app(env=None, providers=None, model=None, run=None):
 
     app = FastAPI(title="aiai を試す", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.db = db
-    signed_in = ms.sign_in(app, db, provs, base, returns, purge)
+    signed_in = ms.sign_in(app, db, {}, base, returns, purge)
 
     def person(authorization):
-        """The session of the person who sends the token; one who signed in with Google or Apple is also put in the
-        table of people, so that the owner's list shows them."""
-        s = signed_in(authorization)
-        if s["provider"] in ("google", "apple") and not db.one("SELECT 1 FROM people WHERE provider = ? AND sub = ?",
-                                                                (s["provider"], s["sub"])):
-            db.run("INSERT OR IGNORE INTO people VALUES (?, ?, ?, ?)", (s["provider"], s["sub"], s["email"] or "", time.time()))
-        return s
+        """The session of the person who sends the token."""
+        return signed_in(authorization)
 
     def is_approved(s):
         """Whether the owner has approved this person to ask Gemini; the test account always is. The file is read
         each time, so a line the owner adds counts at once."""
         if s["provider"] == "test":
             return True
-        names = approved_names(approved_path)
-        if s["provider"] == "local":
-            return f"local:{s['sub'].lower()}" in names
-        email = (s["email"] or "").lower()
-        return bool(email) and f"{s['provider']}:{email}" in names
+        return s["provider"] == "local" and f"local:{s['sub'].lower()}" in approved_names(approved_path)
 
     def require_approved(s):
         if not is_approved(s):
@@ -364,7 +361,7 @@ def create_app(env=None, providers=None, model=None, run=None):
     @app.get("/api/info")
     def info():
         return {"guides": [{"name": n, "title": t} for n, (t, _) in sorted(all_guides.items())],
-                "per_day": per_day, "providers": sorted(provs), "test_login": bool(test_id and test_password)}
+                "per_day": per_day, "test_login": bool(test_id and test_password)}
 
     def new_session(provider, sub):
         token = secrets.token_urlsafe(32)
@@ -426,7 +423,7 @@ def create_app(env=None, providers=None, model=None, run=None):
     def me(authorization: str = Header("")):
         s = person(authorization)
         approved = is_approved(s)
-        return {"provider": s["provider"], "email": s["email"], "id": s["sub"] if s["provider"] in ("local", "test") else "",
+        return {"provider": s["provider"], "id": s["sub"],
                 "approved": approved, "kaihatsu": approved,  # kaihatsu is for the screens made before approval
                 "left": {k: left_of(s, k) for k in per_day}}
 
@@ -620,14 +617,11 @@ def create_app(env=None, providers=None, model=None, run=None):
 
 
 def users_report(db_path, approved_path, tz=zoneinfo.ZoneInfo("Asia/Tokyo")):
-    """The lines of the owner's list: who registered with an ID, or signed in with Google or Apple, when, and whether
-    each is approved, with the line to put in the approved file. Oldest first."""
+    """The lines of the owner's list: who registered with an ID, when, and whether each is approved, with the
+    line to put in the approved file. Oldest first."""
     store = ms.Store(db_path, SCHEMA)
     names = approved_names(approved_path)
     rows = [(r["created"], r["id"], "local", f"local:{r['id']}") for r in store.all("SELECT id, created FROM users")]
-    for r in store.all("SELECT provider, sub, email, created FROM people"):
-        rows.append((r["created"], r["email"] or f"(メールアドレスなし: {r['sub']})", r["provider"],
-                     f"{r['provider']}:{r['email']}" if r["email"] else ""))
     out = ["名前\t種類\t登録した日\t承認\tapproved.txt に足す行"]
     for created, name, kind, line in sorted(rows):
         day = datetime.datetime.fromtimestamp(created, tz).date().isoformat()

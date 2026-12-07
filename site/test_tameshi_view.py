@@ -28,7 +28,7 @@ def load(env):
 class TameshiViewTest(unittest.TestCase):
     def test_the_addresses_come_from_the_site(self):
         v = load({"AIAI_SITE": "https://aiai.example"})
-        self.assertEqual((v.PUBLIC, v.API, v.RETURN), ("https://aiai.example/tameshi", "https://aiai.example/tameshi", "https://aiai.example/app/"))
+        self.assertEqual((v.PUBLIC, v.API), ("https://aiai.example/tameshi", "https://aiai.example/tameshi"))
 
     def test_the_mount_switch_is_not_an_address(self):
         # the server has AIAI_TAMESHI=1 to mount tameshi/server.py; that is no address of it
@@ -36,9 +36,8 @@ class TameshiViewTest(unittest.TestCase):
         self.assertEqual((v.PUBLIC, v.API), ("https://aiai.example/tameshi", "https://aiai.example/tameshi"))
 
     def test_the_addresses_can_be_set(self):
-        v = load({"AIAI_SITE": "https://aiai.example", "AIAI_TAMESHI_URL": "https://t.example/x/", "AIAI_TAMESHI_API": "http://127.0.0.1:8020/tameshi",
-                  "AIAI_RETURN": "https://aiai.example/app"})
-        self.assertEqual((v.PUBLIC, v.API, v.RETURN), ("https://t.example/x", "http://127.0.0.1:8020/tameshi", "https://aiai.example/app/"))
+        v = load({"AIAI_SITE": "https://aiai.example", "AIAI_TAMESHI_URL": "https://t.example/x/", "AIAI_TAMESHI_API": "http://127.0.0.1:8020/tameshi"})
+        self.assertEqual((v.PUBLIC, v.API), ("https://t.example/x", "http://127.0.0.1:8020/tameshi"))
 
     def test_the_stages_are_the_places(self):
         v = load({})
@@ -56,16 +55,16 @@ class TameshiViewTest(unittest.TestCase):
 
     def test_the_place_at_the_end_of_the_address(self):
         v = load({})
-        self.assertEqual(v.place_of("/tameshi/sekkei?code=abc"), (True, "sekkei", "abc"))
-        self.assertEqual(v.place_of("/tameshi"), (True, "", ""))
-        self.assertEqual(v.place_of("/tameshi/nani"), (True, "", ""))
+        self.assertEqual(v.place_of("/tameshi/sekkei"), (True, "sekkei"))
+        self.assertEqual(v.place_of("/tameshi"), (True, ""))
+        self.assertEqual(v.place_of("/tameshi/nani"), (True, ""))
         # the stages that were removed are no place
-        self.assertEqual(v.place_of("/tameshi/chousa"), (True, "", ""))
-        self.assertEqual(v.place_of("/tameshi/kadai"), (True, "", ""))
-        self.assertEqual(v.place_of("/tameshi/signin"), (True, "signin", ""))
-        self.assertEqual(v.place_of("/tameshi/touroku"), (True, "touroku", ""))
-        self.assertEqual(v.place_of("/?code=abc"), (False, "", ""))
-        self.assertEqual(v.place_of(None), (False, "", ""))
+        self.assertEqual(v.place_of("/tameshi/chousa"), (True, ""))
+        self.assertEqual(v.place_of("/tameshi/kadai"), (True, ""))
+        self.assertEqual(v.place_of("/tameshi/signin"), (True, "signin"))
+        self.assertEqual(v.place_of("/tameshi/touroku"), (True, "touroku"))
+        self.assertEqual(v.place_of("/?code=abc"), (False, ""))
+        self.assertEqual(v.place_of(None), (False, ""))
 
     def test_the_time_of_a_job_is_month_day_and_time(self):
         v = load({})

@@ -117,7 +117,7 @@ class Sagasu:
 
 def load_tameshi():
     """tameshi/server.py's app, at /tameshi, with its addresses from AIAI_SITE: trying
-    aiai with Gemini after signing in. Its secrets (GOOGLE_*, APPLE_*, TAMESHI_TEST_*)
+    aiai with Gemini after signing in. Its secrets (GOOGLE_API_KEY, TAMESHI_TEST_*)
     come from the environment, as tameshi/server.py says."""
     spec = importlib.util.spec_from_file_location("tameshi_server", os.path.join(ROOT, "tameshi", "server.py"))
     mod = importlib.util.module_from_spec(spec)
