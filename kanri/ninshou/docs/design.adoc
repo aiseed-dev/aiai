@@ -176,7 +176,8 @@ WireGuard の鍵を消して止めます。同じ日に止めることはでき�
 PocketBase は、自分で作るアプリのサインインには合っています(Apple と Google、MFA、札、小さな動かし方)。
 けれども、この仕組みに要る 3 つ(メールのパスワードの元になる、ほかの道具に OpenID Connect か LDAP で ID を貸す、
 パスキー)を、どれも持っていません。足すと、サインインの確かめを自分で書くことになります。GitHub の archived は、
-置き場が移ったためで、それだけで外す理由にはしません。開発者の ID には、使いません。
+置き場が移ったためで、それだけでは外す理由になりません。外す理由は、要る 3 つが無いことと、作る人が 1 人で、
+1.0 の前で版ごとに変わること(§4.1)です。この仕組みでは使いません(§6)。
 
 == 5. ほかの候補と比べる
 
@@ -261,16 +262,16 @@ PocketBase は、自分で作るアプリのサインインには合っていま
 * メールの機械ごとのパスワードを、自分でプログラムを書かずに持てます。OpenLDAP の説明書は、`userPassword` は値を
   複数持て、slapd は合う値が見つかるまで値を順に確かめる、と書いています。
 * 止めるのは、slapd の中の 1 か所(グループ)です。Dovecot、LemonLDAP::NG、WireGuard の道具が、同じグループを見ます。
-* Forgejo は、外の OpenID Connect でサインインできます。PocketBase で作ったアプリも、PocketBase の汎用の
-  OpenID Connect の設定で、LemonLDAP::NG から開発者を受けられます。
+* Forgejo は、外の OpenID Connect でサインインできます。
 
-PocketBase の扱い: 自分で作るアプリの利用者(お客さん、会員)のサインインには、これまで通り PocketBase を使います。
-開発者の ID とは、受け持ちを分けます。
+PocketBase の扱い: この仕組みでは使いません。自分で作るアプリの利用者のサインインにも、今回は使いません。作る人が
+1 人で、1.0 の前で版ごとに Go の API が変わり(§4.1)、ほかの道具に ID を貸す口も無い(§4.3)からです。業務の
+仕組みは、長く手入れでき、Debian から更新が届く部品で組みます。
 
 本人があきらめること:
 
 * 実行ファイル 1 つの手軽さ。slapd、LemonLDAP::NG(Perl と FastCGI)、Web サーバーの 3 つを動かします。
-* 慣れている PocketBase の上に、開発者の ID を作ること。
+* 慣れている PocketBase を使うこと。
 * パスキーだけのサインインは beta です。安定するまでは「パスワード + パスキー」の形も使います(§10)。
 * LemonLDAP::NG は大きく、CVE も多い物です。Debian の更新を止めずに入れ続けることが前提です。
 * メモリの公式の数字がありません。入れてから deb2 で測ります。
@@ -284,8 +285,8 @@ PocketBase の扱い: 自分で作るアプリの利用者(お客さん、会員
                                ├─ Dovecot(993)─ bind ─▶ slapd(127.0.0.1:389)
                                ├─ Postfix(465)─ Dovecot に聞く
                                └─ Caddy ─▶ LemonLDAP::NG(id.aiseed.dev)─ 読む ─▶ slapd
- Forgejo、PocketBase のアプリなど ── OpenID Connect ──▶ LemonLDAP::NG
- ninshou(deb2 の root が打つ道具)── slapd、WireGuard、PocketBase の札、LemonLDAP::NG のセッションを書き替える
+ Forgejo など ── OpenID Connect ──▶ LemonLDAP::NG
+ ninshou(deb2 の root が打つ道具)── slapd、WireGuard、LemonLDAP::NG のセッションを書き替える
 ----
 
 * slapd は deb2 の `127.0.0.1` と ldapi だけで待ちます。外にも WireGuard にも開けません。
@@ -410,8 +411,6 @@ deb2 の記録(journal)に書きます。
 . `pwdAccountLockedTime: 000001010000Z` を付け、`userPassword` の値を全部消します。
 . LemonLDAP::NG のその人のセッションを消します(`lemonldap-ng-sessions`)。
 . その人の WireGuard の鍵を、動いている `wg0` から外し(`wg set wg0 peer <公開鍵> remove`)、`wg0.conf` からも消します。
-. PocketBase で作ったアプリに、その人の利用者があれば、`tokenKey` を作り直して、出した札を使えなくします。
-  PocketBase の札は既定で 5 日使えるので、これを抜かすと、その間アプリに入れます。
 . Forgejo などの道具は、LemonLDAP::NG を通らないと入れないので、新しいサインインはできません。道具の中で続いている
   セッションの長さは、道具ごとに短くしておきます。
 . 最後に、`doveadm auth test`、Web のサインイン、`wg show wg0` で、止まったことを確かめます。
@@ -486,9 +485,8 @@ deb2 <deb2 の番地> /var/backups/ninshou/
 . *passwd-file を外す(切り替え 2)。* 全部の機械が替わったら、passdb の `passwd-file` を外し、`/etc/dovecot/users` を
   消します。
 . *WireGuard の持ち主を書く。* 今の `[Peer]` に `# <名前> <機械>` を足し、`vpn` に入れます。
-. *道具をつなぐ。* Forgejo などを、LemonLDAP::NG の OpenID Connect の相手として足します。PocketBase のアプリは、
-  汎用の `oidc` に `jwksURL` を入れて足します。
-. *止める練習をする。* 架空の人を作って全部を渡し、`ninshou tomeru` で、メール、Web、WireGuard、PocketBase の札が
+. *道具をつなぐ。* Forgejo などを、LemonLDAP::NG の OpenID Connect の相手として足します。
+. *止める練習をする。* 架空の人を作って全部を渡し、`ninshou tomeru` で、メール、Web、WireGuard が
   止まることを確かめます。
 . *控えを足す。* `ninshou-hikae.timer` を入れ、`utsusu.txt` に §14 の行を足します。
 
