@@ -30,7 +30,7 @@ A backup is there to put things back when the original is gone:
 
     python3 hikae.py tameshi        # try: connect, read the declarations, measure; copies nothing
     python3 hikae.py toru           # the nightly run (as root, from a systemd timer)
-    python3 hikae.py kurabe         # put the latest day back into a scratch folder and compare it with the machines
+    python3 hikae.py kurabe [--day D] [--machine M] [--path P]   # put a day back into a scratch folder and compare it with the machines
     python3 hikae.py modosu --machine M --path P --to DIR [--day D]   # put a place back into a folder
     python3 hikae.py miru [--dir DIR] [--max-age-hours 26] [--notify]  # the last results
     python3 hikae.py kagi --from ADDR   # the line for root's authorized_keys on each machine
@@ -457,7 +457,7 @@ def latest_good_day(dest):
     return None
 
 
-def kurabe(cfg, day=None):
+def kurabe(cfg, day=None, only_machine=None, only_path=None):
     """Restores each place of a complete day into a scratch folder, checks the day with
     sha256sum -c, and compares the restored files with the machine they came from.
     A file that differs and was changed on the machine after that night is not a problem."""
@@ -483,7 +483,8 @@ def kurabe(cfg, day=None):
         out = {"name": mrec["name"], "declarations": mrec["declarations"], "items": []}
         record["machines"].append(out)
         for it in mrec["items"]:
-            if it["result"] != "ok" or not m:
+            if it["result"] != "ok" or not m or (only_machine and mrec["name"] != only_machine) \
+                    or (only_path and it["path"] != only_path.rstrip("/")):
                 continue
             it.setdefault("exclude", [])
             irec = {"owner": it["owner"], "path": it["path"], "result": "ok"}
@@ -493,7 +494,7 @@ def kurabe(cfg, day=None):
             if rc:
                 irec["result"] = f"戻せません: {err}"
             else:
-                irec["result"], notes = compare(cfg, m, it, into, since)
+                irec["result"], notes, irec["differ"] = compare(cfg, m, it, into, since)
                 record["notes"] += [f"{mrec['name']}:{it['path']}: {n}" for n in notes]
             if irec["result"] != "ok":
                 record["problems"].append(f"{mrec['name']}:{it['path']}({it['owner']}): {irec['result']}")
@@ -507,7 +508,7 @@ def compare(cfg, machine, item, restored_parent, since):
     rc, tail, out = rsync(cfg, ["-rcn", "--delete", "--out-format=%i|%M|%n"] + excludes(item)
                           + [remote(machine, item["path"]), restored_parent.rstrip("/") + "/"], capture_stdout=True)
     if rc not in (0, VANISHED):
-        return f"元と比べられません(rsync {rc}): {tail}", []
+        return f"元と比べられません(rsync {rc}): {tail}", [], []
     wrong, later, gone, new_old = [], 0, 0, []
     for line in out.splitlines():
         flags, mtime, name = (line.split("|", 2) + ["", ""])[:3]
@@ -532,8 +533,8 @@ def compare(cfg, machine, item, restored_parent, since):
     if new_old:
         notes.append(f"控えに無く、日付がその夜より前の物 {len(new_old)}(例: {new_old[0]})")
     if wrong:
-        return f"戻した物が元と違います {len(wrong)}(例: {', '.join(wrong[:3])})", notes
-    return "ok", notes
+        return f"戻した物が元と違います {len(wrong)}(例: {', '.join(wrong[:3])})", notes, wrong[:500]
+    return "ok", notes, []
 
 
 # ---------- trying it, before anything is narrowed ----------
@@ -652,6 +653,8 @@ def main():
     t.add_argument("--day", help="日付(試しに使う)")
     k = sub.add_parser("kurabe", help="そろった日を戻して、元と比べる")
     k.add_argument("--day", help="日付(既定は、そろった最後の日)")
+    k.add_argument("--machine", help="この機械だけ")
+    k.add_argument("--path", help="この場所だけ(宣言に書いた形)")
     r = sub.add_parser("modosu", help="1 つの場所を、フォルダーに戻す")
     r.add_argument("--day", help="日付(既定は、そろった最後の日)")
     r.add_argument("--machine", required=True)
@@ -671,7 +674,7 @@ def main():
     if a.cmd == "toru":
         return toru(cfg, a.day)
     if a.cmd == "kurabe":
-        return kurabe(cfg, a.day)
+        return kurabe(cfg, a.day, a.machine, a.path)
     if a.cmd == "modosu":
         day = a.day or latest_good_day(cfg["dest"])
         rc, err = modosu(cfg["dest"], day, a.machine, a.path, a.to)
