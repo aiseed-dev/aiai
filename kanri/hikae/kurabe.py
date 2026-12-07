@@ -17,21 +17,25 @@ import sys
 
 
 def read_conf(path):
-    conf, backups = {}, []
+    """Returns the settings, the global excludes, and (source, dest, excludes) per backup line."""
+    conf, excludes, backups = {}, [], []
     with open(path, encoding="utf-8") as f:
         for line in f:
             parts = line.rstrip("\n").split("\t")
             if not parts[0] or parts[0].startswith("#"):
                 continue
             if parts[0] == "backup" and len(parts) >= 3:
-                backups.append((parts[1], parts[2]))
+                opts = parts[3].split(",") if len(parts) > 3 else []
+                backups.append((parts[1], parts[2], [o[len("exclude="):] for o in opts if o.startswith("exclude=")]))
+            elif parts[0] == "exclude" and len(parts) >= 2:
+                excludes.append(parts[1])
             elif len(parts) >= 2:
                 conf[parts[0]] = parts[1]
-    return conf, backups
+    return conf, excludes, backups
 
 
 def main():
-    conf, backups = read_conf(sys.argv[1] if len(sys.argv) > 1 else "/etc/rsnapshot.conf")
+    conf, excludes, backups = read_conf(sys.argv[1] if len(sys.argv) > 1 else "/etc/rsnapshot.conf")
     snap = os.path.join(conf["snapshot_root"], "daily.0")
     if not os.path.isdir(snap):
         print(f"NG: {snap} がありません")
@@ -39,10 +43,11 @@ def main():
     since = datetime.datetime.fromtimestamp(os.stat(snap).st_mtime).strftime("%Y/%m/%d-%H:%M:%S")
     ssh = shlex.join(["ssh"] + shlex.split(conf.get("ssh_args", "")))
     bad = 0
-    for src, dst in backups:
+    for src, dst, own in backups:
         if ":" not in src:
             continue
-        r = subprocess.run(["rsync", "-rcn", "--delete", "--relative", "--out-format=%i|%M|%n", "-e", ssh,
+        skip = [f"--exclude={x}" for x in excludes + own]
+        r = subprocess.run(["rsync", "-rcn", "--delete", "--relative", "--out-format=%i|%M|%n", *skip, "-e", ssh,
                             src, os.path.join(snap, dst)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True, errors="replace")
         if r.returncode not in (0, 24):
