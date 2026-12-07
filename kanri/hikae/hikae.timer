@@ -1,0 +1,11 @@
+[Unit]
+Description=hikae: the nightly backups at 3 o'clock
+
+[Timer]
+OnCalendar=*-*-* 03:00
+# when the machine was off at 3 o'clock, run when it is next switched on
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=hikae: pull the nightly backups, read-only (tools/hikae.py)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/hikae.py --config /etc/hikae/hikae.toml toru
+Nice=10
+IOSchedulingClass=idle

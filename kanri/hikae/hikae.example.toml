@@ -1,0 +1,24 @@
+# hikae.py の設定(控えの機械の /etc/hikae/hikae.toml)。番地と名前は架空の見本です。
+# 写す場所は、ここに書きません。データを持つ担当が、各機械の宣言のファイルに書きます(README.md)。
+
+dest = "/srv/hikae"                       # 写し先(この機械の盤)
+keep_days = 60                            # 取っておく日数。欠けのあった日の後は消しません
+min_free_pct = 10                         # 空きがこれより少ないと、写しません
+ssh_key = "/root/.ssh/hikae"              # 取りに行く鍵
+known_hosts = "/etc/hikae/known_hosts"    # 各機械の機械の鍵(違う機械に繋がないため)
+status = "/var/lib/hikae/status.json"     # 最後の結果
+
+# 結果を控えの外に送る(要らなければ空のまま)
+report_url = ""                           # 例: "https://example.com/hikae/v1/report"
+report_token_file = ""                    # 例: "/etc/hikae/report_token"(600)
+
+# 欠けがあったとき、結果の文を標準入力に渡して動かす命令(要らなければ空のまま)
+notify_command = []                       # 例: ["/usr/local/sbin/hikae-shirase"]
+
+[[machine]]
+name = "server1"
+address = "192.0.2.3"
+
+[[machine]]
+name = "pc1"
+address = "192.0.2.5"
