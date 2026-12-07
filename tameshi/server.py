@@ -1,16 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tries aiai on the site with Gemini, for people who sign in: a dialogue
-with Gemini that has read one of the guides, today's news made by Gemini
-with Google Search from the person's own tastes (as news/SKILL.md says),
-four longer jobs from what the person gives (tameshi/kaihatsu.py): the
-present state of the apps that do what the person asks the AI again and
-again; the problems of those apps (or of the apps the materials name), as
-the reference of step 5 of rireki/SKILL.md; from a SKILL.md and its
-references, the design document and the user manual with a picture per
-screen; and, from the design and the manual, the procedure for testing the
-app. A dialogue on how those apps could be better can read what the first
-job found, the third job can read what the second made, and the fourth can
-read what the third made. Gemini runs on Google Cloud (site/gemini.py). It
+with Gemini that has read one of the guides, a dialogue on how the apps
+the person uses could be better (step 3 of rireki/SKILL.md), and two longer
+jobs from what the person gives (tameshi/kaihatsu.py): from a SKILL.md and
+its references, the design document and the user manual; and, from the
+design and the manual, the procedure for testing the app, which can read
+what the first job made. Gemini 3.8 Flash is called through site/gemini.py
+(the free tier of the Gemini API), so nothing here needs Google Search or
+pictures. It
 is mounted at /tameshi by site/server.py; the screen is the 作る tab of the app (site/app/tameshi_view.py,
 at /app/tameshi).
 
@@ -26,13 +23,10 @@ the repository:
     DB                      the SQLite file (default tameshi.db next to this file)
     TAMESHI_TEST_ID, TAMESHI_TEST_PASSWORD      the test account (both, or neither)
     TAMESHI_CHAT_PER_DAY    turns of the dialogue one person may have a day (default 30)
-    TAMESHI_NEWS_PER_DAY    news one person may make a day (default 3)
     TAMESHI_DAY_LIMIT       Gemini calls everyone together may make a day (default 600)
     TAMESHI_SEKKEI_PER_DAY  design jobs one person may start a day (default 1)
-    TAMESHI_CHOUSA_PER_DAY  research jobs one person may start a day (default 2)
-    TAMESHI_KADAI_PER_DAY   jobs that gather the problems of apps one person may start a day (default 2)
     TAMESHI_TESUTO_PER_DAY  jobs that make a test procedure one person may start a day (default 2)
-    TAMESHI_JOBS_PER_DAY    jobs everyone together may start a day (default 10; the four kinds count
+    TAMESHI_JOBS_PER_DAY    jobs everyone together may start a day (default 10; the two kinds count
                             together, from the table of jobs, so a stopped job counts too)
     TAMESHI_REGISTER_PER_DAY  people who may register with an ID and a password a day, in all (default 30)
     TAMESHI_APPROVED        the file of the people the owner approves, one a line (default approved.txt next
@@ -48,7 +42,7 @@ A job that stops is not counted against the person: the count of its day is give
 
 Anyone may register with an ID and a password (POST /api/register; only a salted PBKDF2 value of the
 password is kept), or sign in with Apple or Google, but only the people in the approved file may ask
-Gemini (chat, kaizen, news, jobs); the others get a 403. `python3 tameshi/server.py users` lists who
+Gemini (chat, kaizen, jobs); the others get a 403. `python3 tameshi/server.py users` lists who
 signed in or registered, and whether each is approved, for the owner to add to the file.
 
 The test account is shared by the reviewers, so the limits of one person do not apply to it: only
@@ -70,7 +64,6 @@ import sqlite3
 import sys
 import threading
 import time
-import urllib.parse
 import zipfile
 import zoneinfo
 
@@ -92,9 +85,7 @@ sys.path.insert(0, HERE)
 import kaihatsu  # noqa: E402
 
 MESSAGE_CHARS = 4000     # one message in the dialogue
-RESEARCH_CHARS = 60000   # what a research job found, read into the dialogue on improving
 DIALOGUE_CHARS = 30000   # the whole dialogue sent at once
-TASTES_CHARS = 4000      # the person's tastes for the news
 FAILED_LOGINS = 50       # wrong passwords accepted a day for one ID, before that ID is shut for the day
 PBKDF2_ROUNDS = 600_000  # how many times a password is hashed (SHA-256) before it is kept
 ID_FORM = re.compile(r"[a-z0-9_-]{3,32}")
@@ -127,25 +118,8 @@ KAIZEN_RULES = CHAT_RULES + """
 この人は、最初に、使ったアプリと、困った場面と、困ったことを書きます。どのアプリの、どの場面で、
 何が困るのかが具体的でない所は、1 つずつ聞いて具体的にします。不満が具体的になるまでは、良くする案を
 出しません。具体的になったら、どうなればよいのかを、この人の言葉にします。良くする所がそろったら、
-手順の 4(開発者に要望を書くか、自分で作るか)を、この人が決めるための材料を短くまとめます。{research}"""
+手順の 4(開発者に要望を書くか、自分で作るか)を、この人が決めるための材料を短くまとめます。"""
 
-KAIZEN_RESEARCH = """
-
-下は、手順の 2 で、Gemini が Google 検索で今あるアプリを調べた結果です。ここに書いてあることを材料にし、
-書いていないことは推測しません。
-
-<調べた結果>
-{text}
-</調べた結果>"""
-
-NEWS_REQUEST = """今日は {today} です。下の手引きと、この人の好みに従って、今日のニュースを adoc で 1 つ書いてください。
-Google 検索で、今日と前の数日の記事を探します。見つけた記事に書いてあることだけを書き、推測で書きません。
-出典には、記事の題、媒体、日付を書きます。URL は、こちらで調べた物を下に足すので、書かなくてかまいません。
-答えは adoc の本文だけにします。
-
-<好み>
-{tastes}
-</好み>"""
 
 
 def read(path):
@@ -169,15 +143,12 @@ def guides(root=ROOT):
     return out
 
 
-JOB_KINDS = ("sekkei", "chousa", "kadai", "tesuto")  # the longer jobs; they share the day's limit for jobs
+JOB_KINDS = ("sekkei", "tesuto")  # the longer jobs; they share the day's limit for jobs
 MATERIAL_EXTS = (".md", ".adoc", ".txt")
 MATERIAL_BYTES = 2_000_000     # all the files of one job, unpacked
 MATERIAL_FILES = 50
 JOB_DAYS = 7
 MIHON = os.path.join(ROOT, "hackathon", "mihon")  # a made-up sample of materials
-# the front matter of a SKILL.md among the materials of materials_of(), and the name: in it
-SKILL_FRONT = re.compile(r'<ファイル name="(?:[^"\n]*/)?SKILL\.md">\n---\r?\n(.*?)\r?\n---', re.S)
-SKILL_NAME = re.compile(r"""^name:[ \t]*["']?([^\s"']+)["']?[ \t]*\r?$""", re.M)
 
 
 def materials_of(uploads):
@@ -207,21 +178,6 @@ def materials_of(uploads):
     return "\n\n".join(parts)
 
 
-def found_name(materials):
-    """The name in the front matter of a SKILL.md among the materials, when it can name a
-    file; empty when there is none."""
-    for m in SKILL_FRONT.finditer(materials):
-        n = SKILL_NAME.search(m[1])
-        if n and kaihatsu.NAME.fullmatch(n[1].lower()):
-            return n[1].lower()
-    return ""
-
-
-def skill_name(materials):
-    """The name for a file: the one found in the materials, app when there is none."""
-    return found_name(materials) or "app"
-
-
 def hash_password(password, salt):
     """The value that is kept of a password: SHA-256 PBKDF2 with the salt, as hex."""
     return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), PBKDF2_ROUNDS).hex()
@@ -236,10 +192,9 @@ def approved_names(path):
     return {x for x in (line.split("#")[0].strip().lower() for line in text.splitlines()) if x}
 
 
-def create_app(env=None, providers=None, model=None, draw=None, run=None):
-    """model(contents, system=..., search=..., **more) -> (text, sources), and
-    draw(prompt) -> PNG bytes: Gemini unless given. run(fn) starts a job; a
-    thread unless given (the tests run it at once)."""
+def create_app(env=None, providers=None, model=None, run=None):
+    """model(contents, system=..., **more) -> (text, sources): Gemini unless
+    given. run(fn) starts a job; a thread unless given (the tests run it at once)."""
     env = dict(os.environ if env is None else env)
     base = env["BASE_URL"].rstrip("/")
     returns = env.get("RETURN_URLS", "").split()
@@ -248,9 +203,8 @@ def create_app(env=None, providers=None, model=None, draw=None, run=None):
     provs = providers if providers is not None else ms.providers_from(env)
     ask = model or gemini.generate
     test_id, test_password = env.get("TAMESHI_TEST_ID", ""), env.get("TAMESHI_TEST_PASSWORD", "")
-    per_day = {"chat": int(env.get("TAMESHI_CHAT_PER_DAY", "30")), "news": int(env.get("TAMESHI_NEWS_PER_DAY", "3")),
-               "sekkei": int(env.get("TAMESHI_SEKKEI_PER_DAY", "1")), "chousa": int(env.get("TAMESHI_CHOUSA_PER_DAY", "2")),
-               "kadai": int(env.get("TAMESHI_KADAI_PER_DAY", "2")), "tesuto": int(env.get("TAMESHI_TESUTO_PER_DAY", "2"))}
+    per_day = {"chat": int(env.get("TAMESHI_CHAT_PER_DAY", "30")), "sekkei": int(env.get("TAMESHI_SEKKEI_PER_DAY", "1")),
+               "tesuto": int(env.get("TAMESHI_TESUTO_PER_DAY", "2"))}
     day_limit = int(env.get("TAMESHI_DAY_LIMIT", "600"))
     jobs_per_day = int(env.get("TAMESHI_JOBS_PER_DAY", "10"))
     test_keep_days = int(env.get("TAMESHI_TEST_KEEP_DAYS", "60"))
@@ -258,7 +212,6 @@ def create_app(env=None, providers=None, model=None, draw=None, run=None):
     db_path = os.path.abspath(env.get("DB") or os.path.join(HERE, "tameshi.db"))
     approved_path = env.get("TAMESHI_APPROVED") or os.path.join(os.path.dirname(db_path), "approved.txt")
     jobs_dir = env.get("TAMESHI_JOBS") or os.path.join(os.path.dirname(os.path.abspath(env.get("DB") or os.path.join(HERE, "tameshi.db"))), "jobs")
-    paint = draw or gemini.image
     slots = threading.BoundedSemaphore(2)  # jobs that call Gemini at the same time
 
     def start_thread(fn):
@@ -268,7 +221,6 @@ def create_app(env=None, providers=None, model=None, draw=None, run=None):
         threading.Thread(target=go, daemon=True).start()
     start = run or start_thread
     all_guides = guides()
-    news_guide = without_front(read(os.path.join(ROOT, "news", "SKILL.md"))).split("\n## 使い方")[0]
     last_purge = [0.0]
 
     def today():
@@ -440,7 +392,7 @@ def create_app(env=None, providers=None, model=None, draw=None, run=None):
                 "approved": approved, "kaihatsu": approved,  # kaihatsu is for the screens made before approval
                 "left": {k: left_of(s, k) for k in per_day}}
 
-    # ---- the longer jobs: design and manual, and the present state of related apps ----
+    # ---- the longer jobs: design and manual, and the test procedure ----
 
     def job_row(jid, s):
         row = db.one("SELECT * FROM jobs WHERE id = ? AND provider = ? AND sub = ?", (jid, s["provider"], s["sub"]))
@@ -455,33 +407,11 @@ def create_app(env=None, providers=None, model=None, draw=None, run=None):
             out += [os.path.relpath(os.path.join(dirpath, n), folder) for n in names]
         return sorted(out)
 
-    def research_of(jid, s):
-        """What a finished research job (chousa) of this person's found, as text: its chousa/*.adoc."""
-        row = job_row(jid, s)
-        folder = os.path.join(jobs_dir, row["id"], "chousa")
-        if row["kind"] != "chousa" or row["status"] != "done" or not os.path.isdir(folder):
-            raise HTTPException(422, "読ませられるのは、できあがった「今あるアプリを探す」の結果です")
-        text = "\n\n".join(read(os.path.join(folder, n)) for n in sorted(os.listdir(folder)) if n.endswith(".adoc"))
-        return text[:RESEARCH_CHARS]
-
-    def problems_of(jid, s):
-        """The references (references/*.adoc) of a finished job that gathers problems (kadai) of this
-        person's: [(path, bytes)]."""
-        row = job_row(jid, s)
-        if row["kind"] != "kadai" or row["status"] != "done":
-            raise HTTPException(422, "読ませられるのは、できあがった「今あるアプリの課題を集める」の資料です")
-        out = []
-        for path in job_files(jid):
-            if os.path.dirname(path) == "references" and path.endswith(".adoc"):
-                with open(os.path.join(jobs_dir, jid, path), "rb") as f:
-                    out.append((path, f.read()))
-        return out
-
     TEST_SOURCES = ("design.adoc", "manual.adoc", "kakunin.adoc")  # what a design job made that tesuto reads
 
     def design_of(jid, s):
         """The design document, the manual and the check of a finished design job (sekkei) of this
-        person's: [(path, bytes)], as docs/<file>. The pictures are not read."""
+        person's: [(path, bytes)], as docs/<file>."""
         row = job_row(jid, s)
         if row["kind"] != "sekkei" or row["status"] != "done":
             raise HTTPException(422, "読ませられるのは、できあがった「設計書とマニュアルを作る」の結果です")
@@ -494,20 +424,13 @@ def create_app(env=None, providers=None, model=None, draw=None, run=None):
         return out
 
     @app.post("/api/jobs")
-    async def new_job(kind: str = Form(...), note: str = Form(""), mihon: str = Form(""), research: str = Form(""),
-                      name: str = Form(""), kadai: str = Form(""), sekkei: str = Form(""),
+    async def new_job(kind: str = Form(...), note: str = Form(""), mihon: str = Form(""), sekkei: str = Form(""),
                       files: list[UploadFile] | None = File(None), authorization: str = Header("")):
         s = person(authorization)
         if kind not in JOB_KINDS:
             raise HTTPException(422, "何をするかを選んでください")
         require_approved(s)
-        # the search whose result kadai reads, and the problems whose references sekkei reads
-        found = research_of(research, s) if kind == "kadai" and research else ""
-        kept = problems_of(kadai, s) if kind == "sekkei" and kadai else []
         designs = design_of(sekkei, s) if kind == "tesuto" and sekkei else []
-        name = name.strip().lower()
-        if kind == "kadai" and name and not kaihatsu.NAME.fullmatch(name):
-            raise HTTPException(422, "名前は英数字とハイフンで、40 字までで書いてください")
         uploads = []
         if mihon == "1" and kind != "tesuto":
             # the made-up sample of the repository (hackathon/mihon), for reviewers and first tries
@@ -520,20 +443,12 @@ def create_app(env=None, providers=None, model=None, draw=None, run=None):
             if len(data) > MATERIAL_BYTES:
                 raise HTTPException(422, "資料が大きすぎます(2 MB まで)")
             uploads.append((os.path.basename(f.filename or "資料"), data))
-        if kind == "chousa" and not uploads and not note.strip():
-            raise HTTPException(422, "何度も頼んでいることを書くか、資料を選んでください")
-        if kind == "kadai" and not uploads and not research:
-            raise HTTPException(422, "読ませる結果を選ぶか、資料を選んでください")
         if kind == "sekkei" and not uploads:
             raise HTTPException(422, "SKILL.md と参考の資料を選んでください")
         if kind == "tesuto" and not uploads and not designs:
             raise HTTPException(422, "読ませる設計書とマニュアルを選ぶか、資料を選んでください")
-        uploads += [(f"references/{os.path.basename(path)}", data) for path, data in kept] + designs
-        # what the person asks the AI again and again, or the search chosen, needs no materials
-        materials = materials_of(uploads) if uploads else ""
-        named = bool(name) or bool(found_name(materials))  # without a name, the document is titled without one
-        if kind == "kadai" and not name:
-            name = skill_name(materials)
+        uploads += designs
+        materials = materials_of(uploads)
         day = today()
         take(s, kind)
         # a job counts among all the jobs of the day for good, also when it stops or is replaced later
@@ -560,13 +475,9 @@ def create_app(env=None, providers=None, model=None, draw=None, run=None):
         def work():
             try:
                 if kind == "sekkei":
-                    kaihatsu.sekkei(materials, note[:2000], folder, ask, paint, step)
-                elif kind == "kadai":
-                    kaihatsu.kadai(found, materials, note[:2000], name, folder, ask, step, named)
-                elif kind == "tesuto":
-                    kaihatsu.tesuto(materials, note[:2000], folder, ask, step)
+                    kaihatsu.sekkei(materials, note[:2000], folder, ask, step)
                 else:
-                    kaihatsu.chousa(materials, note[:2000], folder, ask, step)
+                    kaihatsu.tesuto(materials, note[:2000], folder, ask, step)
                 status, error = "done", ""
             except gemini.GeminiError as e:
                 status, error = "error", str(e)
@@ -603,8 +514,7 @@ def create_app(env=None, providers=None, model=None, draw=None, run=None):
             raise HTTPException(404, "そのファイルはありません")
         with open(os.path.join(jobs_dir, jid, path), "rb") as f:
             data = f.read()
-        kind = "image/png" if path.endswith(".png") else "text/plain; charset=utf-8"
-        return Response(data, media_type=kind, headers={"X-Content-Type-Options": "nosniff",
+        return Response(data, media_type="text/plain; charset=utf-8", headers={"X-Content-Type-Options": "nosniff",
                                                         "Content-Security-Policy": "default-src 'none'"})
 
     @app.get("/api/jobs/{jid}/zip")
@@ -635,7 +545,7 @@ def create_app(env=None, providers=None, model=None, draw=None, run=None):
     def answer(s, contents, system):
         left = take(s, "chat")
         try:
-            text, _ = ask(contents, system=system, search=False)
+            text, _ = ask(contents, system=system)
         except gemini.GeminiError as e:
             raise HTTPException(502, str(e))
         return {"text": text, "left": left}
@@ -652,40 +562,14 @@ def create_app(env=None, providers=None, model=None, draw=None, run=None):
 
     @app.post("/api/kaizen")
     async def kaizen(request: Request, authorization: str = Header("")):
-        """Step 3 of rireki/SKILL.md: how the apps there are could be better, as a
-        dialogue, reading what a research job of this person's found when one is chosen."""
+        """Step 3 of rireki/SKILL.md: how the apps there are could be better, as a dialogue."""
         s = person(authorization)
         require_approved(s)
         b = await body_of(request)
         contents = dialogue_of(b)
-        research = ""
-        if b.get("job"):
-            research = KAIZEN_RESEARCH.format(text=research_of(str(b["job"]), s))
         if "rireki" not in all_guides:
             raise HTTPException(404, "手引きが見つかりません")
-        return answer(s, contents, KAIZEN_RULES.format(guide=all_guides["rireki"][1], research=research))
-
-    @app.post("/api/news")
-    async def news(request: Request, authorization: str = Header("")):
-        s = person(authorization)
-        require_approved(s)
-        b = await body_of(request)
-        tastes = str(b.get("tastes", "")).strip()
-        if not tastes:
-            raise HTTPException(422, "好みを書いてください")
-        if len(tastes) > TASTES_CHARS:
-            raise HTTPException(422, f"好みは {TASTES_CHARS} 字までです")
-        left = take(s, "news")
-        prompt = NEWS_REQUEST.format(today=today(), tastes=tastes)
-        try:
-            text, sources = ask([{"role": "user", "text": prompt}], system=news_guide, search=True)
-        except gemini.GeminiError as e:
-            raise HTTPException(502, str(e))
-        text = re.sub(r"\A```\w*\n|\n```\s*\Z", "", text.strip())
-        if sources:
-            text += "\n\n== Gemini が Google 検索で読んだ資料\n\n" + "\n".join(
-                f"- {t or urllib.parse.urlsplit(u).netloc}: {u}" for t, u in sources) + "\n"
-        return {"adoc": text, "sources": [{"title": t, "url": u} for t, u in sources], "left": left}
+        return answer(s, contents, KAIZEN_RULES.format(guide=all_guides["rireki"][1]))
 
     return app
 

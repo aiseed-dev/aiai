@@ -219,7 +219,7 @@ class BuildTest(unittest.TestCase):
                 self.assertEqual(flow_of(usage), flow_of(f.read()))
             self.assertNotIn("nagare.svg", usage)
             self.assertNotIn("nagare-foot", usage)
-            self.assertEqual(usage.count('class="nagare-try" href="/app/tameshi/'), 5)
+            self.assertEqual(usage.count('class="nagare-try" href="/app/tameshi/'), 3)  # kaizen, sekkei, tesuto
             button = '<button class="nagare-try" type="button" data-copy="skill-src" data-said="skill-said" data-fallback="/skills/rireki.html">スキルをコピー</button>'
             self.assertEqual(usage.count(button), 1)  # the same button, with the guide hidden in the page and the script
             self.assertIn('<textarea id="skill-src" hidden>', usage)
@@ -240,7 +240,7 @@ class BuildTest(unittest.TestCase):
                          "8 テストする", "直す所はあるか", "使い始める"):
                 self.assertIn(text, top)
             self.assertNotIn('nagare-step tsukuru">作る<', top)
-            self.assertEqual(top.count('class="nagare-try" href='), 5)  # the five steps Gemini does; the sixth oval is the copy button
+            self.assertEqual(top.count('class="nagare-try" href='), 3)  # the three steps Gemini does; the other ovals are the copy buttons
             # the head: the name and the theme and no button; the flow's heading; the one main button under the flow; cards
             for text in ("<h1>", "aiai —", "AI 活用法", "AI とのチャットの履歴には、あなたの困りごとや、何度も頼んでいることが書いてあります。",
                          "AI は設計もコードも書けますが、何を作るかは、指示がないと分かりません。",
@@ -266,9 +266,9 @@ class BuildTest(unittest.TestCase):
             self.assertNotIn('<a class="card-link" href="/news/">', top)
             # step 1 has a button that copies the guide, where the others have "Gemini で試す": the whole SKILL.md is in the page
             self.assertEqual(top.count(button), 1)
-            # and beside each step Gemini does, "スキルをコピー" stands left of "Gemini で試す": six buttons that copy the one guide
+            # and beside each step, "スキルをコピー"; beside each step Gemini does, it stands left of "Gemini で試す": six buttons that copy the one guide
             self.assertEqual(top.count('class="nagare-try" type="button"'), 6)
-            for n, place in ((2, "chousa"), (3, "kaizen"), (5, "kadai"), (6, "sekkei"), (8, "tesuto")):
+            for n, place in ((3, "kaizen"), (6, "sekkei"), (8, "tesuto")):
                 pair = (f'<div class="nagare-btns">\n          <button class="nagare-try" type="button" data-copy="skill-src" data-said="skill-said-{n}" '
                         f'data-step="{n}" data-fallback="/skills/rireki.html">スキルをコピー</button>\n          <a class="nagare-try" href="/app/tameshi/{place}">Gemini で試す</a>')
                 self.assertIn(pair, top)
@@ -293,7 +293,7 @@ class BuildTest(unittest.TestCase):
             for href in ("/tsukaikata.html", "/kangaekata.html", "/kiji/", "/news/", "/eizou.html", "/tsukaikata.html#tools", "/kaiseki/", "/sagasu.html"):
                 self.assertIn(f'href="{href}"', top)
             self.assertNotIn("<script", top.split('<section id="mokuji"')[1].split("</main>")[0])
-            for place in ("chousa", "kaizen", "kadai", "sekkei", "tesuto"):  # the 作る tab of the app, by the field's name
+            for place in ("kaizen", "sekkei", "tesuto"):  # the 作る tab of the app, by the field's name
                 self.assertIn(f'class="nagare-try" href="/app/tameshi/{place}"', top)
             self.assertNotIn("/tameshi.html", top)
             with open(os.path.join(out, "news", "index.html"), encoding="utf-8") as f:

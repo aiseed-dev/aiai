@@ -2,11 +2,10 @@
 """The 作る tab of the aiai app: the steps of "度々聞いていることを、アプリにする"
 (rireki/SKILL.md) that Google Cloud's Gemini does for a person who signs in. It talks to
 tameshi/server.py at /tameshi, with the fields, buttons and notices of tameshi/docs/design.adoc, 5.
-One stage is open at a time, the one named at the end of the address (/app/tameshi/<place>, the second
-step when none); the buttons that carry a result on open the next one:
+One stage is open at a time, the one named at the end of the address (/app/tameshi/<place>, the first
+stage when none); the buttons that carry a result on open the next one:
 
-    2 今あるアプリを探す  3 どう良くするかを考える  5 今あるアプリの課題を集める
-    6 設計書とマニュアルを作る  8 テストの手順を作る
+    3 どう良くするかを考える  6 設計書とマニュアルを作る  8 テストの手順を作る
 
 The longer jobs take minutes; their lists are read again every 5 seconds while one is
 running. The stages can always be filled in and pressed; a button that asks Gemini for something sends a
@@ -42,30 +41,24 @@ RETURN = (os.environ.get("AIAI_RETURN") or SITE + "/app/").rstrip("/") + "/"
 SIGN_IN = {"google": "Google でサインイン", "apple": "Apple でサインイン"}
 
 # The places of the flow that can be opened with /app/tameshi/<place>, by the name of the field
-PLACES = {"chousa": "2 今あるアプリを探す", "kaizen": "3 どう良くするかを考える", "kadai": "5 今あるアプリの課題を集める",
-          "sekkei": "6 設計書とマニュアルを作る", "tesuto": "8 テストの手順を作る"}
+PLACES = {"kaizen": "3 どう良くするかを考える", "sekkei": "6 設計書とマニュアルを作る", "tesuto": "8 テストの手順を作る"}
 # The screens that are not a stage: signing in and registering, with their own routes /tameshi/<screen>
 SCREENS = {"signin": "サインイン", "touroku": "新しく登録する"}
-JOBS = {"chousa": "今あるアプリを探す", "kadai": "今あるアプリの課題を集める", "sekkei": "設計書とマニュアル", "tesuto": "テストの手順"}
+JOBS = {"sekkei": "設計書とマニュアル", "tesuto": "テストの手順"}
 # The server's count of the day that a stage uses
-QUOTA = {"chousa": "chousa", "kaizen": "chat", "kadai": "kadai", "sekkei": "sekkei", "tesuto": "tesuto"}
+QUOTA = {"kaizen": "chat", "sekkei": "sekkei", "tesuto": "tesuto"}
 STATUS = {"waiting": "待っています", "running": "進めています", "done": "できました", "error": "止まりました"}
 # What a form needs before it is sent, in the words of the server's refusal (design 5.3)
-ENOUGH = {"chousa": "何度も頼んでいることを書いてください",
-          "kadai": "読ませる結果を選んでください",
-          "sekkei": "SKILL.md と参考の資料を選んでください",
+ENOUGH = {"sekkei": "SKILL.md と参考の資料を選んでください",
           "tesuto": "読ませる設計書とマニュアルを選ぶか、資料を選んでください"}
 # The documents of each job (design 5.8): (pattern of the path, title, shown open). The open ones come first, the rest
 # are closed tiles in this order; a file that matches none is a closed tile titled by its path.
 DOCUMENTS = {
-    "chousa": [("chousa/*.adoc", "調べた結果", True)],
-    "kadai": [("references/*-analysis.adoc", "課題の資料", True)],
     "sekkei": [("docs/manual.adoc", "利用者マニュアル", True), ("docs/design.adoc", "設計書", False),
                ("docs/kakunin.adoc", "照らし合わせの記録", False)],
     "tesuto": [("docs/test.adoc", "テストの手順", True), ("docs/test-kakunin.adoc", "確かめの記録", False)],
 }
 TOKEN_KEY = "aiai.tameshi.token"  # where the session number is kept
-PICTURE_WIDTH = 720  # a picture is as wide as the box, up to this
 NONE = "-"  # the choice of 読ませない in a dropdown, which keeps no empty key
 
 
@@ -106,7 +99,7 @@ class TameshiView:
         self.info = None
         self.me = None
         self.aim = ""          # the place the person is going to, until the stage is opened
-        self.active = "chousa"  # the stage that is open: one at a time; it stays while a screen is shown, to return to
+        self.active = "kaizen"  # the stage that is open: one at a time; it stays while a screen is shown, to return to
         self.screen = ""       # "signin" or "touroku" while that screen is shown, else empty (the stage view)
         self.built = False
         self.picker = ft.FilePicker()
@@ -263,7 +256,7 @@ class TameshiView:
         self.page.update()
 
     async def arrive(self):
-        """Opens the stage the person was sent to (the second step when none), and the first field of it, once signed in."""
+        """Opens the stage the person was sent to (the first stage when none), and the first field of it, once signed in."""
         place, self.aim = self.aim or self.active, ""
         await self.open(place)
         if self.to_top:  # sent here by a button that carries a result on: the stage is read from its top
@@ -364,8 +357,7 @@ class TameshiView:
         self.use_box = ft.Row([self.who, ft.Text("・"), self.left, ft.Text("・"),
                                ft.TextButton("サインアウト", on_click=self.sign_out)], wrap=True, spacing=6, visible=False)
         # the stages, of which one is open
-        self.sections = {"chousa": self.build_chousa(), "kaizen": self.build_kaizen(), "kadai": self.build_kadai(),
-                         "sekkei": self.build_sekkei(), "tesuto": self.build_tesuto()}
+        self.sections = {"kaizen": self.build_kaizen(), "sekkei": self.build_sekkei(), "tesuto": self.build_tesuto()}
         for key, box in self.sections.items():
             box.visible = key == self.active
         self.stage = ft.Column(list(self.sections.values()), spacing=0)
@@ -423,22 +415,14 @@ class TameshiView:
     def go_button(self, kind, label):
         return ft.FilledButton(label, on_click=lambda e: asyncio.create_task(self.submit(kind)))
 
-    def build_chousa(self):
-        self.fields["chousa"] = {"note": self.field("", 8, 20, max_length=2000)}
-        self.first_field["chousa"] = self.fields["chousa"]["note"]
-        return self.job_section(
-            "chousa", PLACES["chousa"], "何度も頼んでいることを書くと、Gemini が似たアプリを探し、出典を付けてまとめます。",
-            [self.labelled("何度も頼んでいること", self.fields["chousa"]["note"])], [self.go_button("chousa", "探す")])
-
     def build_kaizen(self):
-        pick, self.kaizen_job = self.chooser("kaizen", "読ませる結果")
         self.kaizen_fuman = self.field("", 8, 20, max_length=2000)
         self.first_field["kaizen"] = self.kaizen_fuman
         self.kaizen_note = self.note("")
         self.kaizen_log = ft.Column(spacing=8)
         self.kaizen_say = self.field("", 4, 12, max_length=4000)
         self.kaizen_start = ft.Column([
-            pick, self.labelled("困っていること", self.kaizen_fuman), ft.Row([ft.FilledButton("考える", on_click=self.kaizen_begin)])],
+            self.labelled("困っていること", self.kaizen_fuman), ft.Row([ft.FilledButton("考える", on_click=self.kaizen_begin)])],
             spacing=10, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
         self.kaizen_talkbox = ft.Column([
             self.kaizen_log, self.kaizen_say,
@@ -448,19 +432,11 @@ class TameshiView:
             self.note("今あるアプリで困っていることを書くと、Gemini と一緒に、どう良くするかを考えます。", small=False),
             self.kaizen_start, self.kaizen_talkbox, self.kaizen_note])
 
-    def build_kadai(self):
-        pick, _ = self.chooser("kadai", "読ませる結果")
-        self.first_field["kadai"] = None
-        return self.job_section(
-            "kadai", PLACES["kadai"], "探した結果を選ぶと、Gemini がそのアプリの問題点を集め、出典を付けてまとめます。",
-            [pick], [self.go_button("kadai", "集める")])
-
     def build_sekkei(self):
-        pick, _ = self.chooser("sekkei", "読ませる課題の資料")
         self.first_field["sekkei"] = None
         return self.job_section(
-            "sekkei", PLACES["sekkei"], "SKILL.md と資料を選ぶと、Gemini が設計書と、画面の絵を入れたマニュアルを作ります。",
-            [pick, self.materials("sekkei")], [self.go_button("sekkei", "作る")])
+            "sekkei", PLACES["sekkei"], "SKILL.md と資料を選ぶと、Gemini が設計書とマニュアルを作ります。",
+            [self.materials("sekkei")], [self.go_button("sekkei", "作る")])
 
     def build_tesuto(self):
         pick, _ = self.chooser("tesuto", "読ませる設計書とマニュアル")
@@ -558,9 +534,8 @@ class TameshiView:
         self.kaizen_log.controls.append(self.bubble("user", text))
         self.kaizen_start.visible, self.kaizen_talkbox.visible = False, True
         self.say(self.kaizen_note, "Gemini が考えています")
-        job = self.kaizen_job.value
         try:
-            d = await self.json("POST", "/api/kaizen", json={"job": "" if job == NONE else job, "messages": self.kaizen_talk})
+            d = await self.json("POST", "/api/kaizen", json={"messages": self.kaizen_talk})
         except ApiError as err:
             self.kaizen_talk.pop()
             self.kaizen_log.controls.pop()
@@ -595,16 +570,12 @@ class TameshiView:
         text = (f["note"].value or "").strip() if "note" in f else ""
         choose = self.chooses.get(kind)
         chosen = "" if choose is None or choose.value == NONE else choose.value
-        # the design job is made from the SKILL.md and the materials; the problems chosen only add to them
+        # the design job is made from the SKILL.md and the materials
         given = bool(self.picked[kind]) if kind == "sekkei" else bool(self.picked[kind]) or chosen or text
         if not given:
             self.say(note, ENOUGH[kind], True)
             return
         data = {"kind": kind, "note": text}
-        if kind == "kadai":
-            data["research"] = chosen
-        if kind == "sekkei":
-            data["kadai"] = chosen
         if kind == "tesuto":
             data["sekkei"] = chosen
         files = [("files", (name, content, "application/octet-stream")) for name, content in self.picked[kind]]
@@ -661,8 +632,8 @@ class TameshiView:
             self.polling = False
 
     def fill_choices(self, jobs):
-        """The dropdowns that read a finished job: kaizen and kadai read a search, sekkei the problems, tesuto the design."""
-        reads = {"kaizen": "chousa", "kadai": "chousa", "sekkei": "kadai", "tesuto": "sekkei"}
+        """The dropdown that reads a finished job: tesuto reads the design."""
+        reads = {"tesuto": "sekkei"}
         for place, kind in reads.items():
             box = self.chooses[place]
             had = box.value
@@ -696,26 +667,20 @@ class TameshiView:
 
         def to(place, choose, label):
             async def go(e):
-                if place == "kaizen":
-                    self.kaizen_reset()
                 choose.value = jid
                 self.page.update()
                 await self.goto(place)
             return ft.FilledButton(label, on_click=go)
 
         buttons = [ft.OutlinedButton("まとめてダウンロード(ZIP)", icon=ft.Icons.DOWNLOAD, on_click=zip_it)]
-        if kind == "chousa":
-            buttons += [to("kaizen", self.kaizen_job, "この結果で、どう良くするかを考える"), to("kadai", self.chooses["kadai"], "この結果で、課題を集める")]
-        if kind == "kadai":
-            buttons.append(to("sekkei", self.chooses["sekkei"], "この資料で、設計書とマニュアルを作る"))
         if kind == "sekkei":
             buttons.append(to("tesuto", self.chooses["tesuto"], "この結果で、テストの手順を作る"))
         return buttons
 
     def arrange(self, kind, files):
         """The files of a done job in the order they are shown: [(path, title, shown open)], the open documents first, then the
-        closed ones named in DOCUMENTS, then the rest titled by their paths. Pictures are not here (see pictures)."""
-        texts = [f for f in files if not f.endswith(".png")]
+        closed ones named in DOCUMENTS, then the rest titled by their paths."""
+        texts = files
         named = []
         for pattern, title, opened in DOCUMENTS.get(kind, []):
             named += [(f, title, opened) for f in texts if fnmatch.fnmatchcase(f, pattern)]
@@ -731,41 +696,25 @@ class TameshiView:
             return "", "、".join(err.messages)
 
     def reading(self, path, text):
-        """A document as it is read: an .adoc as Markdown (the same conversion as the user manual, without the pictures,
-        which are shown by pictures()), links in a new tab, the text selectable; any other file as plain text."""
+        """A document as it is read: an .adoc as Markdown (the same conversion as the user manual), links in a new tab,
+        the text selectable; any other file as plain text."""
         if path.endswith((".adoc", ".md")):
             md = adoc_to_md(text) if path.endswith(".adoc") else text
-            md = re.sub(r"^!\[[^\]]*\]\((?!https?:)[^)]*\)[ \t]*\n?", "", md, flags=re.M)  # a picture of the job, shown below
             return ft.Markdown(md, selectable=True, extension_set=ft.MarkdownExtensionSet.GITHUB_FLAVORED,
                                auto_follow_links=True, auto_follow_links_target=ft.UrlTarget.BLANK)
         return ft.Text(text, size=13, selectable=True)
 
-    async def pictures(self, jid, files):
-        """The screen pictures of a job, one by one, as wide as the box (up to PICTURE_WIDTH)."""
-        out = []
-        for path in (f for f in files if f.endswith(".png")):
-            try:
-                png = (await self.call("GET", f"/api/jobs/{jid}/file", params={"path": path})).content
-            except ApiError:
-                out.append(ft.Text(path, size=13))
-                continue
-            out.append(ft.Image(src=png, width=PICTURE_WIDTH, fit=ft.BoxFit.CONTAIN, semantics_label=path))
-        return out
-
     async def documents(self, jid, kind, files):
-        """The documents of a done job: the main one open (the pictures under it) with no title of its own, as the
-        document begins with its heading; the others as tiles titled by DOCUMENTS, read when they are opened."""
-        out, pictures = [], await self.pictures(jid, files)
+        """The documents of a done job: the main one open with no title of its own, as the document begins with its
+        heading; the others as tiles titled by DOCUMENTS, read when they are opened."""
+        out = []
         for path, title, opened in self.arrange(kind, files):
             if opened:
                 text, bad = await self.fetch(jid, path)
                 out.append(ft.Text(bad, size=13, color=ft.Colors.ERROR) if bad else self.reading(path, text))
-                if pictures:  # the pictures belong to the manual, the open document of the design job
-                    out += pictures
-                    pictures = []
             else:
                 out.append(self.tile(jid, path, title))
-        return out + pictures
+        return out
 
     def tile(self, jid, path, title):
         """A closed document; its text is read when it is opened, once."""

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tries server.py: sign-in with the fake Google of moushikomi/fake_id.py and
-the test account, the dialogue with a guide, the news, the design, research,
-problem-gathering and test-procedure jobs from uploaded materials, and the limits,
-with a fake Gemini.
+the test account, the dialogue with a guide, the dialogue on improving, the
+design and test-procedure jobs from uploaded materials, and the limits, with
+a fake Gemini.
 
     python tameshi/test_server.py
 """
@@ -24,45 +24,26 @@ import fake_id  # noqa: E402
 from fake_id import code  # noqa: E402
 
 sys.path.insert(0, HERE)
-import kaihatsu  # noqa: E402
 import server  # noqa: E402
 
 PAGE = "https://aiai.example/app/tameshi"
+SKILL = [("files", ("SKILL.md", "# 架空のアプリ".encode(), "text/markdown"))]
 
 
 class FakeGemini:
     def __init__(self):
-        self.seen = []
+        self.seen = []  # (contents, system, the other arguments)
         self.fail = False  # Gemini that stops a job
-        self.form = "phone"  # the form of the screen it answers; None leaves the field out
 
-    def __call__(self, contents, system="", search=False, schema=None, **more):
-        self.seen.append((contents, system, search))
+    def __call__(self, contents, system="", schema=None, **more):
+        self.seen.append((contents, system, more))
         if self.fail:
             raise server.gemini.GeminiError("Gemini が答えませんでした")
         text = contents[-1]["text"]
-        if schema and "screens" in schema["properties"]:
-            screen = {"id": "screen-01", "name": "課題一覧", "parts": ["課題一覧", "課題を登録"]}
-            if self.form:
-                screen["form"] = self.form
-            return json.dumps({"screens": [screen]}), []
         if schema and "test" in schema["properties"]:
             return json.dumps({"report": "== 確かめ\n\n手順にそろっています。", "test": "= テストの手順\n\n== マニュアルの操作の確かめ\n\n直した版。"}), []
         if schema:
-            return json.dumps({"report": "== 確かめ\n\n合っています。", "manual": "= 利用者マニュアル\n\nimage::images/screen-01.png[課題一覧]"}), []
-        if search and "名前が出ていなければ" in text:  # kadai: which apps
-            return "High Climb | https://highclimb.example", []
-        if search and "の課題を、Google 検索で" in text:  # kadai: the problems of one app (the same page twice)
-            return ("== High Climb\n\n=== 利用者にとっての問題点\n\n. 取り消しは電話だけ。\n\n=== 運営の作りの問題点\n\n. 預かる情報が多い。",
-                    [("highclimb.example", "https://highclimb.example/"), ("利用規約", "https://highclimb.example/")])
-        if not search and "作るアプリで防ぐことを、adoc の" in text:  # kadai: what to avoid
-            return "== 作るアプリで防ぐこと\n\n. 取り消しを、アプリからできるようにする。", []
-        if search and "名前 | 公式の URL" in text:
-            return "High Climb | https://highclimb.example | 資料に出てくる", []
-        if search and "今を、Google 検索で" in text:
-            return "== High Climb\n\n課題と記録のアプリです。", [("highclimb.example", "https://highclimb.example/")]
-        if search:
-            return "= aiai ニュース\n\n== 見出し\n:分野: VLM\n\n本文です。", [("example.jp", "https://example.jp/a")]
+            return json.dumps({"report": "== 確かめ\n\n合っています。", "manual": "= 利用者マニュアル\n\n== 課題一覧\n\n課題を登録を押します。"}), []
         if "テストの手順 docs/test.adoc" in text:
             return "= テストの手順\n\n== マニュアルの操作の確かめ\n\n下書き。", []
         if "設計書 docs/design.adoc" in text:
@@ -80,6 +61,12 @@ def materials_zip():
     return buf.getvalue()
 
 
+def design_files():
+    """A design and a manual as uploaded materials, for the test procedure."""
+    return [("files", ("design.adoc", "= 設計書\n\n== 画面".encode(), "text/plain")),
+            ("files", ("manual.adoc", "= 利用者マニュアル".encode(), "text/plain"))]
+
+
 class ServerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -87,12 +74,10 @@ class ServerTest(unittest.TestCase):
         self.env |= {"BASE_URL": "https://aiai.example/tameshi", "RETURN_URLS": PAGE,
                      "DB": os.path.join(self.tmp.name, "t.db"), "TAMESHI_TEST_ID": "shinsa",
                      "TAMESHI_TEST_PASSWORD": "kakunin-no-tame", "TAMESHI_CHAT_PER_DAY": "3",
-                     "TAMESHI_NEWS_PER_DAY": "1", "TAMESHI_DAY_LIMIT": "5",
+                     "TAMESHI_DAY_LIMIT": "5",
                      "TAMESHI_APPROVED": os.path.join(self.tmp.name, "approved.txt")}
         self.gemini = FakeGemini()
-        self.drawn = []
-        self.app = server.create_app(self.env, model=self.gemini, draw=lambda p: self.drawn.append(p) or b"\x89PNG fake",
-                                     run=lambda fn: fn())
+        self.app = server.create_app(self.env, model=self.gemini, run=lambda fn: fn())
         self.c = TestClient(self.app, follow_redirects=False)
 
     def tearDown(self):
@@ -130,7 +115,8 @@ class ServerTest(unittest.TestCase):
 
     def test_nothing_without_signing_in(self):
         self.assertEqual(self.chat({}).status_code, 401)
-        self.assertEqual(self.c.post("/api/news", json={"tastes": "VLM"}).status_code, 401)
+        self.assertEqual(self.c.post("/api/kaizen", json={"messages": [{"role": "user", "text": "困っています"}]}).status_code, 401)
+        self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}).status_code, 401)
 
     def test_the_test_account(self):
         self.assertEqual(self.log_in_test("chigau").status_code, 401)
@@ -143,19 +129,11 @@ class ServerTest(unittest.TestCase):
         h = self.google("u1")
         r = self.chat(h)
         self.assertEqual(r.status_code, 200, r.text)
-        contents, system, search = self.gemini.seen[-1]
+        contents, system, more = self.gemini.seen[-1]
         self.assertIn("度々聞いていることを、アプリにする", system)
-        self.assertFalse(search)
+        self.assertNotIn("search", more)  # the free Gemini API: no Google Search
         self.assertEqual(r.json()["left"], 2)
         self.assertEqual(self.chat(h, guide="nai").status_code, 422)
-
-    def test_news_searches_and_lists_its_sources(self):
-        h = self.google("u1")
-        r = self.c.post("/api/news", json={"tastes": "= 好み\n\n== 分野\n\n=== VLM\n"}, headers=h)
-        self.assertEqual(r.status_code, 200, r.text)
-        self.assertTrue(self.gemini.seen[-1][2])
-        self.assertIn("https://example.jp/a", r.json()["adoc"])
-        self.assertEqual(self.c.post("/api/news", json={"tastes": "VLM"}, headers=h).status_code, 429)
 
     def test_limits_per_person_and_per_day(self):
         h = self.google("u1")
@@ -164,7 +142,8 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.chat(h).status_code, 429)
         g = self.google("u2")
         self.assertEqual(self.chat(g).status_code, 200)
-        self.assertEqual(self.c.post("/api/news", json={"tastes": "VLM"}, headers=g).status_code, 200)
+        r = self.c.post("/api/kaizen", json={"messages": [{"role": "user", "text": "困っています"}]}, headers=g)
+        self.assertEqual(r.status_code, 200, r.text)
         # five calls today in all: the day's limit
         self.assertEqual(self.chat(g).status_code, 429)
         self.assertEqual(len(self.gemini.seen), 5)
@@ -174,38 +153,24 @@ class ServerTest(unittest.TestCase):
         files = files or [("files", ("mirai.zip", materials_zip(), "application/zip"))]
         return self.c.post("/api/jobs", data={"kind": kind, "note": note}, files=files, headers=h)
 
-    def test_the_picture_is_drawn_in_the_form_of_the_screen(self):
-        h = {"Authorization": "Bearer " + self.log_in_test().json()["token"]}
-        for form, wide in (("pc", True), ("phone", False), (None, False)):
-            self.drawn.clear()
-            self.gemini.form = form
-            r = self.job(h, "sekkei")
-            self.assertEqual(r.status_code, 200, r.text)
-            j = self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()
-            self.assertEqual(j["status"], "done", j)
-            self.assertEqual(len(self.drawn), 1)
-            self.assertIn("横長" if wide else "縦長", self.drawn[0])
-            self.assertNotIn("縦長" if wide else "横長", self.drawn[0])
-        # the screen list is asked with the materials (the SKILL.md) and the form
-        pick = [c[0][-1]["text"] for c in self.gemini.seen if c[0][-1]["text"].find("画面の一覧を JSON") >= 0][0]
-        self.assertIn("架空のアプリ", pick)
-        self.assertIn("form は", pick)
-
-    def test_design_job_writes_the_documents_and_the_pictures(self):
+    def test_design_job_writes_the_documents(self):
         h = {"Authorization": "Bearer " + self.log_in_test().json()["token"]}
         r = self.job(h, "sekkei")
         self.assertEqual(r.status_code, 200, r.text)
         j = self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()
         self.assertEqual(j["status"], "done", j)
-        self.assertEqual(j["files"], ["docs/design.adoc", "docs/images/screen-01.png", "docs/kakunin.adoc", "docs/manual.adoc"])
-        self.assertIn("課題一覧", self.drawn[0])
+        self.assertEqual(j["files"], ["docs/design.adoc", "docs/kakunin.adoc", "docs/manual.adoc"])
+        self.assertEqual([x["name"] for x in j["steps"]], ["設計書を書く", "利用者マニュアルを書く", "設計書とマニュアルを照らし合わせる"])
         # what Gemini read: the Markdown and AsciiDoc of the ZIP, not the script, not a path outside it
         sent = self.gemini.seen[0][0][-1]["text"]
         self.assertIn("架空のアプリ", sent)
         self.assertNotIn("echo", sent)
         self.assertNotIn("outside", sent)
-        pic = self.c.get(f"/api/jobs/{r.json()['id']}/file", params={"path": "docs/images/screen-01.png"}, headers=h)
-        self.assertEqual(pic.headers["content-type"], "image/png")
+        self.assertTrue(all("search" not in more for _, _, more in self.gemini.seen))
+        # a file of a job is only ever text
+        manual = self.c.get(f"/api/jobs/{r.json()['id']}/file", params={"path": "docs/manual.adoc"}, headers=h)
+        self.assertEqual(manual.headers["content-type"], "text/plain; charset=utf-8")
+        self.assertIn("課題を登録", manual.text)
         self.assertEqual(self.c.get(f"/api/jobs/{r.json()['id']}/file", params={"path": "../../t.db"}, headers=h).status_code, 404)
         z = zipfile.ZipFile(io.BytesIO(self.c.get(f"/api/jobs/{r.json()['id']}/zip", headers=h).content))
         self.assertIn("docs/manual.adoc", z.namelist())
@@ -215,47 +180,23 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.job(g, "sekkei").status_code, 200)
         self.assertEqual(self.job(g, "sekkei").status_code, 429)
 
-    def test_research_job_lists_its_sources(self):
-        h = self.google("u1")
-        r = self.job(h, "chousa", files=[("files", ("SKILL.md", "# 架空のアプリ".encode(), "text/markdown"))])
-        self.assertEqual(r.status_code, 200, r.text)
-        j = self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()
-        self.assertEqual(j["status"], "done", j)
-        text = self.c.get(f"/api/jobs/{r.json()['id']}/file", params={"path": j["files"][0]}, headers=h).text
-        self.assertIn("== High Climb", text)
-        self.assertIn("https://highclimb.example/", text)
-
-    def test_searching_from_what_one_asks_again_and_again(self):
-        h = self.google("u5")
-        r = self.c.post("/api/jobs", data={"kind": "chousa", "note": "毎週、売上の表の集計を頼んでいる"}, headers=h)
-        self.assertEqual(r.status_code, 200, r.text)
-        j = self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()
-        self.assertEqual(j["status"], "done", j)
-        first, second = self.gemini.seen[0][0][-1]["text"], self.gemini.seen[1][0][-1]["text"]
-        self.assertIn("売上の表の集計", first)
-        self.assertNotIn("<資料>", first)
-        self.assertIn("(== High Climb)", second)
-        # the design and manual still need materials
-        self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "note": "集計"}, headers=h).status_code, 422)
-
-    def test_thinking_how_to_improve_reads_the_research(self):
+    def test_thinking_how_to_improve_is_a_dialogue_on_step_3(self):
         h = self.google("u6")
-        jid = self.job(h, "chousa", files=[("files", ("SKILL.md", "# 架空のアプリ".encode(), "text/markdown"))]).json()["id"]
+        designed = self.design_of(h)
         say = {"role": "user", "text": "先週との比べが無いのが不満です"}
-        r = self.c.post("/api/kaizen", json={"job": jid, "messages": [say]}, headers=h)
-        self.assertEqual(r.status_code, 200, r.text)
-        contents, system, search = self.gemini.seen[-1]
-        self.assertIn("== High Climb", system)
-        self.assertIn("手順の 3", system)
-        self.assertIn("先週との比べ", contents[-1]["text"])
-        self.assertFalse(search)
-        # another person's research is not theirs to read
-        self.assertEqual(self.c.post("/api/kaizen", json={"job": jid, "messages": [say]},
-                                     headers=self.google("u7")).status_code, 404)
-        # without research it is a dialogue on step 3 alone
         r = self.c.post("/api/kaizen", json={"messages": [say]}, headers=h)
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertNotIn("<調べた結果>", self.gemini.seen[-1][1])
+        contents, system, more = self.gemini.seen[-1]
+        self.assertIn("手順の 3", system)
+        self.assertIn("先週との比べ", contents[-1]["text"])
+        self.assertNotIn("search", more)
+        self.assertEqual(r.json()["left"], 2)  # it counts among the turns of the dialogue
+        # a job given with it is not read, whoever's it is
+        for jid in (designed, "nai"):
+            r = self.c.post("/api/kaizen", json={"job": jid, "messages": [say]}, headers=h)
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertNotIn("<調べた結果>", self.gemini.seen[-1][1])
+            self.assertNotIn("課題一覧: 課題を登録", self.gemini.seen[-1][1])
 
     def test_the_sample_needs_no_upload(self):
         h = self.google("u9")
@@ -279,196 +220,64 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()["status"], "done")
         return r.json()["id"]
 
-    def search_of(self, h):
-        """A finished research job of this person, for the problems job to read."""
-        r = self.job(h, "chousa", files=[("files", ("SKILL.md", "# 架空のアプリ".encode(), "text/markdown"))])
-        self.assertEqual(r.status_code, 200, r.text)
-        return r.json()["id"]
-
-    def test_gathering_the_problems_of_the_apps_that_were_found(self):
-        h = self.google("u10")
-        found = self.search_of(h)
-        before = len(self.gemini.seen)
-        r = self.c.post("/api/jobs", data={"kind": "kadai", "research": found, "name": "Toriooki",
-                                           "note": "取り消しがアプリでできない"}, headers=h)
-        self.assertEqual(r.status_code, 200, r.text)
-        j = self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()
-        self.assertEqual(j["status"], "done", j)
-        # the name, lowercased, names the reference of step 5
-        self.assertEqual(j["files"], ["references/toriooki-analysis.adoc"])
-        self.assertEqual([x["name"] for x in j["steps"]],
-                         ["課題を調べるアプリを決める", "課題を調べる: High Climb", "防ぐことをまとめる"])
-        text = self.c.get(f"/api/jobs/{r.json()['id']}/file", params={"path": j["files"][0]}, headers=h).text
-        self.assertTrue(text.startswith("= toriooki の今あるアプリの課題\n"), text)
-        for want in ("== High Climb", "=== 利用者にとっての問題点", "=== 運営の作りの問題点", "== 作るアプリで防ぐこと",
-                     "== 読んだ資料", "https://highclimb.example/"):
-            self.assertIn(want, text)
-        self.assertEqual(text.count("* https://highclimb.example/["), 1)  # a page read twice is listed once
-        # the first request has what the search found and the person's own words; Google Search is on for the
-        # first two steps and off for the last
-        asks = self.gemini.seen[before:]
-        self.assertEqual([a[2] for a in asks], [True, True, False])
-        self.assertIn("課題と記録のアプリです。", asks[0][0][-1]["text"])
-        self.assertIn("取り消しがアプリでできない", asks[0][0][-1]["text"])
-        self.assertEqual(asks[0][1], kaihatsu.RULES)
-        # the app's name is in the request, not the place for it
-        self.assertIn("「High Climb」(https://highclimb.example)の課題を", asks[1][0][-1]["text"])
-        self.assertIn("(== High Climb)", asks[1][0][-1]["text"])
-        self.assertIn("=== 利用者にとっての問題点", asks[2][0][-1]["text"])
-        for contents, _, _ in asks:
-            self.assertNotRegex(contents[-1]["text"], r"\{(who|name|url|app)\}")
-        # it is a job in the list, and in its ZIP
-        self.assertEqual([x["kind"] for x in self.c.get("/api/jobs", headers=h).json()["jobs"]], ["kadai", "chousa"])
-        z = zipfile.ZipFile(io.BytesIO(self.c.get(f"/api/jobs/{r.json()['id']}/zip", headers=h).content))
-        self.assertEqual(z.namelist(), ["references/toriooki-analysis.adoc"])
-
-    def test_gathering_the_problems_from_the_sample_or_from_materials(self):
-        h = self.google("u11")
-        before = len(self.gemini.seen)
-        r = self.c.post("/api/jobs", data={"kind": "kadai", "mihon": "1"}, headers=h)
-        self.assertEqual(r.status_code, 200, r.text)
-        # no name given: the name: of the SKILL.md in the sample
-        self.assertEqual(self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()["files"],
-                         ["references/toriooki-analysis.adoc"])
-        first = self.gemini.seen[before][0][-1]["text"]
-        self.assertIn("こむぎ堂", first)
-        self.assertNotIn("<調べた結果>", first)
-        # materials alone, with a SKILL.md that names the app
-        r = self.job(h, "kadai", files=[("files", ("mirai.zip", materials_zip(), "application/zip"))])
-        self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()["files"], ["references/app-analysis.adoc"])
-
-    def test_gathering_the_problems_needs_something_to_read_and_a_usable_name(self):
-        h = self.google("u12")
-        # no search chosen, no materials, no sample: the note alone is not enough
-        r = self.c.post("/api/jobs", data={"kind": "kadai", "note": "不満です"}, headers=h)
-        self.assertRefused(r, 422, "読ませる結果を選ぶか、資料を選んでください")
-        # the name is letters, digits and hyphens, 40 at most (capitals are lowered)
-        for bad in ("to_riooki", "とりおき", "a" * 41, "../x", "to riooki"):
-            with self.subTest(name=bad):
-                r = self.c.post("/api/jobs", data={"kind": "kadai", "mihon": "1", "name": bad}, headers=h)
-                self.assertRefused(r, 422, "名前は英数字とハイフンで、40 字までで書いてください")
-        r = self.c.post("/api/jobs", data={"kind": "kadai", "mihon": "1", "name": "A" * 40}, headers=h)
-        self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()["files"],
-                         ["references/" + "a" * 40 + "-analysis.adoc"])
-        # none of the refusals used up a try: the one job did
-        self.assertEqual(self.c.get("/api/me", headers=h).json()["left"]["kadai"], 1)
-
-    def test_only_a_finished_search_of_ones_own_can_be_read(self):
-        h = self.google("u13")
-        mine = self.search_of(h)
-        sent = {"kind": "kadai", "mihon": "1", "research": mine}
-        # another person's search is no search at all
-        self.assertEqual(self.c.post("/api/jobs", data=sent, headers=self.google("u14")).status_code, 404)
-        self.assertEqual(self.c.post("/api/jobs", data=sent | {"research": "nai"}, headers=h).status_code, 404)
-        # a job that is not a search
-        gathered = self.c.post("/api/jobs", data={"kind": "kadai", "mihon": "1"}, headers=h).json()["id"]
-        r = self.c.post("/api/jobs", data=sent | {"research": gathered}, headers=h)
-        self.assertRefused(r, 422, "読ませられるのは、できあがった「今あるアプリを探す」の結果です")
-        # a search that is not finished
-        self.restart(run=lambda fn: None)
-        waiting = self.c.post("/api/jobs", data={"kind": "chousa", "note": "毎週の集計"}, headers=h).json()["id"]
-        self.assertEqual(self.c.get(f"/api/jobs/{waiting}", headers=h).json()["status"], "waiting")
-        r = self.c.post("/api/jobs", data=sent | {"research": waiting}, headers=h)
-        self.assertRefused(r, 422, "読ませられるのは、できあがった「今あるアプリを探す」の結果です")
-
-    def test_the_design_job_reads_the_problems_that_were_gathered(self):
-        h = self.google("u15")
-        gathered = self.c.post("/api/jobs", data={"kind": "kadai", "mihon": "1"}, headers=h).json()["id"]
-        skill = [("files", ("SKILL.md", "# 架空のアプリ".encode(), "text/markdown"))]
-        before = len(self.gemini.seen)
-        r = self.c.post("/api/jobs", data={"kind": "sekkei", "kadai": gathered}, files=skill, headers=h)
-        self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()["status"], "done")
-        # the request that writes the design has the SKILL.md and the reference, by the name of its path
-        sent = self.gemini.seen[before][0][-1]["text"]
-        self.assertIn("設計書 docs/design.adoc", sent)
-        self.assertIn("# 架空のアプリ", sent)
-        self.assertIn('<ファイル name="references/toriooki-analysis.adoc">', sent)
-        self.assertIn("== 作るアプリで防ぐこと", sent)
-        self.assertIn("取り消しを、アプリからできるようにする。", sent)
-
-    def test_the_problems_document_is_titled_without_the_fallback_name(self):
-        h = self.google("u10b")
-        found = self.search_of(h)
-        # no name given and no SKILL.md among the materials: the file is named app, the document is not
-        r = self.c.post("/api/jobs", data={"kind": "kadai", "research": found}, headers=h)
-        self.assertEqual(r.status_code, 200, r.text)
-        j = self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()
-        self.assertEqual(j["files"], ["references/app-analysis.adoc"])
-        text = self.c.get(f"/api/jobs/{r.json()['id']}/file", params={"path": j["files"][0]}, headers=h).text
-        self.assertTrue(text.startswith("= 今あるアプリの課題\n"), text)
-        # a name given, or found in a SKILL.md, titles it
-        skill = [("files", ("SKILL.md", b"---\nname: toriooki\n---\n# x", "text/markdown"))]
-        r = self.c.post("/api/jobs", data={"kind": "kadai", "research": found}, files=skill, headers=h)
-        j = self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()
-        text = self.c.get(f"/api/jobs/{r.json()['id']}/file", params={"path": j["files"][0]}, headers=h).text
-        self.assertTrue(text.startswith("= toriooki の今あるアプリの課題\n"), text)
-
-    def test_the_design_job_needs_materials_even_with_the_problems(self):
+    def test_the_design_job_needs_materials(self):
         h = self.google("u16")
-        gathered = self.c.post("/api/jobs", data={"kind": "kadai", "mihon": "1"}, headers=h).json()["id"]
-        # the problems alone are not enough: the SKILL.md is what says what to make
-        r = self.c.post("/api/jobs", data={"kind": "sekkei", "kadai": gathered}, headers=h)
+        # the note alone is not enough: the SKILL.md is what says what to make
+        r = self.c.post("/api/jobs", data={"kind": "sekkei", "note": "毎週の集計"}, headers=h)
         self.assertRefused(r, 422, "SKILL.md と参考の資料を選んでください")
         r = self.c.post("/api/jobs", data={"kind": "sekkei"}, headers=h)
         self.assertRefused(r, 422, "SKILL.md と参考の資料を選んでください")
-        # another person's problems are no problems at all
-        skill = [("files", ("SKILL.md", "# 架空のアプリ".encode(), "text/markdown"))]
-        self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "kadai": gathered}, files=skill,
-                                     headers=self.google("u17")).status_code, 404)
-        # a job that does not gather problems
-        search = self.search_of(h)
-        r = self.c.post("/api/jobs", data={"kind": "sekkei", "kadai": search}, files=skill, headers=h)
-        self.assertRefused(r, 422, "読ませられるのは、できあがった「今あるアプリの課題を集める」の資料です")
         # none of this used the day's design job
         self.assertEqual(self.c.get("/api/me", headers=h).json()["left"]["sekkei"], 1)
+        self.assertEqual(self.job(h, "sekkei", files=SKILL).status_code, 200)
 
     def test_a_new_job_replaces_the_earlier_finished_jobs_of_the_same_kind(self):
         h = self.google("u60")
-        a = self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=h).json()["id"]
-        k = self.c.post("/api/jobs", data={"kind": "kadai", "mihon": "1"}, headers=h).json()["id"]
+        k = self.design_of(h)
+        a = self.c.post("/api/jobs", data={"kind": "tesuto", "sekkei": k}, headers=h).json()["id"]
         folder = lambda i: os.path.join(self.tmp.name, "jobs", i)
         self.assertTrue(os.path.isdir(folder(a)))
         # a refused request deletes nothing
-        self.assertEqual(self.c.post("/api/jobs", data={"kind": "chousa"}, headers=h).status_code, 422)
+        self.assertEqual(self.c.post("/api/jobs", data={"kind": "tesuto"}, headers=h).status_code, 422)
         self.assertEqual(sorted(j["id"] for j in self.c.get("/api/jobs", headers=h).json()["jobs"]), sorted([a, k]))
-        b = self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=h).json()["id"]
+        b = self.c.post("/api/jobs", data={"kind": "tesuto", "sekkei": k}, headers=h).json()["id"]
         self.assertEqual(sorted(j["id"] for j in self.c.get("/api/jobs", headers=h).json()["jobs"]), sorted([b, k]))
         self.assertEqual(self.c.get(f"/api/jobs/{a}", headers=h).status_code, 404)
         self.assertFalse(os.path.exists(folder(a)))
         self.assertTrue(os.path.isdir(folder(k)))
         # over the limit of the day: refused, and the finished job stays
-        self.assertEqual(self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=h).status_code, 429)
+        self.assertEqual(self.c.post("/api/jobs", data={"kind": "tesuto", "sekkei": k}, headers=h).status_code, 429)
         self.assertEqual(self.c.get(f"/api/jobs/{b}", headers=h).status_code, 200)
 
     def test_the_refusals_of_a_job_say_what_is_missing(self):
         h = self.google("u18")
-        r = self.c.post("/api/jobs", data={"kind": "chousa"}, headers=h)
-        self.assertRefused(r, 422, "何度も頼んでいることを書くか、資料を選んでください")
+        r = self.c.post("/api/jobs", data={"kind": "sekkei"}, headers=h)
+        self.assertRefused(r, 422, "SKILL.md と参考の資料を選んでください")
+        r = self.c.post("/api/jobs", data={"kind": "tesuto"}, headers=h)
+        self.assertRefused(r, 422, "読ませる設計書とマニュアルを選ぶか、資料を選んでください")
         # materials that cannot be read are another matter
-        r = self.job(h, "chousa", files=[("files", ("a.sh", b"x", "text/plain"))])
+        r = self.job(h, "sekkei", files=[("files", ("a.sh", b"x", "text/plain"))])
         self.assertRefused(r, 422, "資料が入っていません(.md、.adoc、.txt か、それを入れた ZIP)")
-        self.assertEqual(self.c.post("/api/jobs", data={"kind": "nani"}, headers=h).json()["detail"], "何をするかを選んでください")
+        for kind in ("nani", "chousa", "kadai"):  # the jobs that were removed are no jobs
+            self.assertEqual(self.c.post("/api/jobs", data={"kind": kind}, headers=h).json()["detail"], "何をするかを選んでください")
 
-    def test_the_counts_and_the_limits_include_the_problems_job(self):
+    def test_the_counts_and_the_limits(self):
         h = self.google("u19")
         left = self.c.get("/api/me", headers=h).json()["left"]
-        self.assertEqual(left, {"chat": 3, "news": 1, "sekkei": 1, "chousa": 2, "kadai": 2, "tesuto": 2})
+        self.assertEqual(left, {"chat": 3, "sekkei": 1, "tesuto": 2})
         for n in (1, 0):
-            self.assertEqual(self.c.post("/api/jobs", data={"kind": "kadai", "mihon": "1"}, headers=h).status_code, 200)
-            self.assertEqual(self.c.get("/api/me", headers=h).json()["left"]["kadai"], n)
-        r = self.c.post("/api/jobs", data={"kind": "kadai", "mihon": "1"}, headers=h)
+            self.assertEqual(self.job(h, "tesuto", files=design_files()).status_code, 200)
+            self.assertEqual(self.c.get("/api/me", headers=h).json()["left"]["tesuto"], n)
+        r = self.job(h, "tesuto", files=design_files())
         self.assertRefused(r, 429, "今日の分(2 回)は使い終わりました。明日またどうぞ")
         # the limit is one person's: another person's own is not used
-        self.assertEqual(self.c.post("/api/jobs", data={"kind": "kadai", "mihon": "1"}, headers=self.google("u20")).status_code, 200)
+        self.assertEqual(self.job(self.google("u20"), "tesuto", files=design_files()).status_code, 200)
 
-    def test_the_day_counts_the_problems_job_among_all_the_jobs(self):
+    def test_the_day_counts_both_kinds_among_all_the_jobs(self):
         self.restart(env={"TAMESHI_JOBS_PER_DAY": "2"}, run=lambda fn: fn())
-        self.assertEqual(self.c.post("/api/jobs", data={"kind": "kadai", "mihon": "1"}, headers=self.google("u21")).status_code, 200)
-        self.assertEqual(self.c.post("/api/jobs", data={"kind": "kadai", "mihon": "1"}, headers=self.google("u22")).status_code, 200)
-        r = self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=self.google("u23"))
+        self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=self.google("u21")).status_code, 200)
+        self.assertEqual(self.job(self.google("u22"), "tesuto", files=design_files()).status_code, 200)
+        r = self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=self.google("u23"))
         self.assertRefused(r, 429, "今日の受け付けは終わりました。明日またどうぞ")
         # the dialogue is not a job
         self.assertEqual(self.chat(self.google("u23")).status_code, 200)
@@ -494,13 +303,10 @@ class ServerTest(unittest.TestCase):
         get = lambda path: self.c.get(f"/api/jobs/{r.json()['id']}/file", params={"path": path}, headers=h).text
         self.assertIn("直した版。", get("docs/test.adoc"))
         self.assertEqual(get("docs/test-kakunin.adoc").splitlines()[0], "= テストの手順の確かめ")
-        self.assertEqual(len(self.drawn), 1)  # no picture was drawn for the test procedure (the one of the design)
 
     def test_the_test_procedure_reads_materials_too(self):
         h = self.google("u31")
-        files = [("files", ("design.adoc", "= 設計書\n\n== 画面".encode(), "text/plain")),
-                 ("files", ("manual.adoc", "= 利用者マニュアル".encode(), "text/plain"))]
-        r = self.job(h, "tesuto", files=files)
+        r = self.job(h, "tesuto", files=design_files())
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(self.c.get(f"/api/jobs/{r.json()['id']}", headers=h).json()["status"], "done")
         self.assertIn('<ファイル name="design.adoc">', self.gemini.seen[-2][0][-1]["text"])
@@ -515,9 +321,11 @@ class ServerTest(unittest.TestCase):
         self.assertRefused(r, 422, "読ませる設計書とマニュアルを選ぶか、資料を選んでください")
         # another person's design is no design at all
         self.assertEqual(self.c.post("/api/jobs", data={"kind": "tesuto", "sekkei": designed}, headers=self.google("u33")).status_code, 404)
-        # a job that is not a design
-        search = self.search_of(h)
-        r = self.c.post("/api/jobs", data={"kind": "tesuto", "sekkei": search}, headers=h)
+        # a job that is not a design (a test procedure that stopped, which is given back)
+        self.gemini.fail = True
+        stopped = self.c.post("/api/jobs", data={"kind": "tesuto", "sekkei": designed}, headers=h).json()["id"]
+        self.gemini.fail = False
+        r = self.c.post("/api/jobs", data={"kind": "tesuto", "sekkei": stopped}, headers=h)
         self.assertRefused(r, 422, "読ませられるのは、できあがった「設計書とマニュアルを作る」の結果です")
         # none of this used the day's test procedures
         self.assertEqual(self.c.get("/api/me", headers=h).json()["left"]["tesuto"], 2)
@@ -566,19 +374,19 @@ class ServerTest(unittest.TestCase):
         h = self.google("u36")
         self.gemini.fail = True
         for _ in range(2):  # each is given back to the person, so the person can ask again
-            self.assertEqual(self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=h).status_code, 200)
-        self.assertEqual(self.c.get("/api/me", headers=h).json()["left"]["chousa"], 2)
+            self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h).status_code, 200)
+        self.assertEqual(self.c.get("/api/me", headers=h).json()["left"]["sekkei"], 1)
         # but the day's number of jobs has run out
-        r = self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=h)
+        r = self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h)
         self.assertRefused(r, 429, "今日の受け付けは終わりました。明日またどうぞ")
 
     def test_replacing_earlier_jobs_does_not_get_around_the_limit_of_jobs(self):
-        self.restart(env={"TAMESHI_JOBS_PER_DAY": "3", "TAMESHI_CHOUSA_PER_DAY": "10"}, run=lambda fn: fn())
+        self.restart(env={"TAMESHI_JOBS_PER_DAY": "3", "TAMESHI_SEKKEI_PER_DAY": "10"}, run=lambda fn: fn())
         h = self.google("u38")
         for _ in range(3):  # each new job deletes the finished one before it, so the table never holds more than one
-            self.assertEqual(self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=h).status_code, 200)
+            self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h).status_code, 200)
         self.assertEqual(len(self.c.get("/api/jobs", headers=h).json()["jobs"]), 1)
-        r = self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=h)
+        r = self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h)
         self.assertRefused(r, 429, "今日の受け付けは終わりました。明日またどうぞ")
 
     def reviewer(self):
@@ -617,16 +425,16 @@ class ServerTest(unittest.TestCase):
         t = self.reviewer()
         self.assertEqual(self.c.get("/api/me", headers=t).json()["left"]["sekkei"], 2)
         for left in (1, 0):
-            self.assertEqual(self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=t).status_code, 200)
+            self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=t).status_code, 200)
             self.assertEqual(self.c.get("/api/me", headers=t).json()["left"]["sekkei"], left)
-        r = self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=t)
+        r = self.job(t, "tesuto", files=design_files())
         self.assertRefused(r, 429, "今日の受け付けは終わりました。明日またどうぞ")
         # the dialogue is not a job
         self.assertEqual(self.chat(t).status_code, 200)
 
     def test_the_test_account_s_jobs_are_kept_longer(self):
         t, g = self.reviewer(), self.google("u42")
-        ids = {w: self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=h).json()["id"] for w, h in (("test", t), ("google", g))}
+        ids = {w: self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h).json()["id"] for w, h in (("test", t), ("google", g))}
 
         def age(who, days):
             self.app.state.db.run("UPDATE jobs SET created = ? WHERE id = ?", (time.time() - days * 86400, ids[who]))
@@ -647,7 +455,7 @@ class ServerTest(unittest.TestCase):
 
     def test_the_days_the_test_account_s_jobs_are_kept_can_be_set(self):
         t = self.reviewer()
-        jid = self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=t).json()["id"]
+        jid = self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=t).json()["id"]
         self.app.state.db.run("UPDATE jobs SET created = ? WHERE id = ?", (time.time() - 20 * 86400, jid))
         self.restart(env={"TAMESHI_TEST_KEEP_DAYS": "30"}, run=lambda fn: fn())
         self.assertEqual(self.c.get(f"/api/jobs/{jid}", headers=t).status_code, 200)
@@ -747,9 +555,8 @@ class ServerTest(unittest.TestCase):
         before = len(self.gemini.seen)
         refused = "承認されるまで、Gemini には頼めません"
         self.assertRefused(self.chat(h), 403, refused)
-        self.assertRefused(self.c.post("/api/news", json={"tastes": "VLM"}, headers=h), 403, refused)
         self.assertRefused(self.c.post("/api/kaizen", json={"messages": [{"role": "user", "text": "困っています"}]}, headers=h), 403, refused)
-        self.assertRefused(self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=h), 403, refused)
+        self.assertRefused(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h), 403, refused)
         self.assertEqual(len(self.gemini.seen), before)  # Gemini was not called, and nothing was counted
         self.assertEqual(self.c.get("/api/me", headers=h).json()["left"]["chat"], 3)
         # what is not a way to Gemini is open to them: reading the jobs (none), the list, the information
@@ -764,7 +571,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.chat(h).status_code, 200)  # no restart
         me = self.c.get("/api/me", headers=h).json()
         self.assertEqual((me["approved"], me["kaihatsu"]), (True, True))
-        self.assertEqual(self.c.post("/api/jobs", data={"kind": "chousa", "mihon": "1"}, headers=h).status_code, 200)  # an approved person may ask for jobs
+        self.assertEqual(self.c.post("/api/jobs", data={"kind": "sekkei", "mihon": "1"}, headers=h).status_code, 200)  # an approved person may ask for jobs
         with open(self.env["TAMESHI_APPROVED"], "w", encoding="utf-8") as f:  # the owner takes the line away
             f.write("")
         self.assertEqual(self.chat(h).status_code, 403)
@@ -810,23 +617,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr[-300:])
         self.assertEqual(out.stdout.strip().splitlines(), lines)
 
-    def test_the_name_of_the_app_falls_back_to_the_skill_md(self):
-        m = server.materials_of
-        self.assertEqual(server.skill_name(m([("toriooki/SKILL.md", b"---\nname: Toriooki\n---\n# x")])), "toriooki")
-        self.assertEqual(server.skill_name(m([("SKILL.md", b"---\r\nname: 'my-app'\r\n---\r\n# x")])), "my-app")
-        self.assertEqual(server.skill_name(m([("SKILL.md", "---\nname: 取り置き\n---\n".encode())])), "app")
-        self.assertEqual(server.skill_name(m([("notes.md", b"---\nname: x\n---\n")])), "app")
-        self.assertEqual(server.skill_name(m([("SKILL.md", b"# no front matter")])), "app")
-        self.assertEqual(server.skill_name(""), "app")
-
     def test_jobs_are_only_for_the_owner_and_the_allowed(self):
         h = self.google("u1")
-        jid = self.job(h, "chousa", files=[("files", ("SKILL.md", "# 架空".encode(), "text/markdown"))]).json()["id"]
+        jid = self.job(h, "sekkei", files=SKILL).json()["id"]
         other = self.google("u2")
         self.assertEqual(self.c.get(f"/api/jobs/{jid}", headers=other).status_code, 404)
         self.assertEqual(self.job(h, "sekkei", files=[("files", ("a.sh", b"x", "text/plain"))]).status_code, 422)
         # a person the owner has not approved may not start a job
-        self.assertRefused(self.job(self.google("u3", approved=False), "chousa"), 403, "承認されるまで、Gemini には頼めません")
+        self.assertRefused(self.job(self.google("u3", approved=False), "sekkei"), 403, "承認されるまで、Gemini には頼めません")
 
 
 if __name__ == "__main__":

@@ -42,8 +42,11 @@ class TameshiViewTest(unittest.TestCase):
 
     def test_the_stages_are_the_places(self):
         v = load({})
-        self.assertEqual(list(v.PLACES), ["chousa", "kaizen", "kadai", "sekkei", "tesuto"])  # the steps Gemini does
+        self.assertEqual(list(v.PLACES), ["kaizen", "sekkei", "tesuto"])  # the steps Gemini does
         self.assertEqual(set(v.QUOTA), set(v.PLACES))
+        self.assertEqual(list(v.JOBS), ["sekkei", "tesuto"])  # the longer jobs; kaizen is a dialogue
+        self.assertEqual(set(v.ENOUGH), set(v.JOBS))
+        self.assertEqual(set(v.DOCUMENTS), set(v.JOBS))
         self.assertFalse(hasattr(v, "STRIP") or hasattr(v, "OTHERS") or hasattr(v, "NAMES"))
 
     def test_signing_in_and_registering_are_screens_that_are_no_stage(self):
@@ -53,9 +56,12 @@ class TameshiViewTest(unittest.TestCase):
 
     def test_the_place_at_the_end_of_the_address(self):
         v = load({})
-        self.assertEqual(v.place_of("/tameshi/chousa?code=abc"), (True, "chousa", "abc"))
+        self.assertEqual(v.place_of("/tameshi/sekkei?code=abc"), (True, "sekkei", "abc"))
         self.assertEqual(v.place_of("/tameshi"), (True, "", ""))
         self.assertEqual(v.place_of("/tameshi/nani"), (True, "", ""))
+        # the stages that were removed are no place
+        self.assertEqual(v.place_of("/tameshi/chousa"), (True, "", ""))
+        self.assertEqual(v.place_of("/tameshi/kadai"), (True, "", ""))
         self.assertEqual(v.place_of("/tameshi/signin"), (True, "signin", ""))
         self.assertEqual(v.place_of("/tameshi/touroku"), (True, "touroku", ""))
         self.assertEqual(v.place_of("/?code=abc"), (False, "", ""))
