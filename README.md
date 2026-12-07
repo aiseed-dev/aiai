@@ -131,13 +131,13 @@ aiai が扱うのは、知識になっている物です。
   4,500 人年分の仕事が省けたと、社長が書いています(2024-08-24、会社の発表)
 
 出典: Anthropic「Building a C compiler with a team of parallel Claudes」
-(https://www.anthropic.com/engineering/building-c-compiler)、
+(https://www.anthropic.com/research/building-c-compiler)、
 Cursor「Scaling long-running autonomous coding」(https://cursor.com/blog/scaling-agents)、
 InfoQ の Airbnb の記事(2025-03-28)
 (https://www.infoq.com/news/2025/03/airbnb-llm-test-migration/)、
 Nikolov ほか「How is Google using AI for internal code migrations?」(https://arxiv.org/abs/2501.06972)、
 Simon Willison による Andy Jassy の投稿の引用(https://simonwillison.net/2024/Aug/24/andy-jassy-amazon-ceo/)。
-2026-10-02 に確かめました。
+2026-10-02 に確かめました。Anthropic の記事は、ページが移ったので、2026-12-07 に確かめ直しました。
 
 AI は、文字だけでなく、写真や映像も読めます。画像や映像を読んで言葉で答える AI のモデルを
 VLM と呼びます。ものづくり、店、農業、空き家や民泊、ジムのような実物を扱う仕事では、多くの

@@ -126,15 +126,15 @@ aiai のアプリの「記録」のタブで作った材料のファイル(こ�
   有効にしておく必要があります
 - Gemini: この `SKILL.md` を、スキルとして上げます。18 歳以上で、個人の Google アカウントの人が
   使えます
-- Microsoft 365 Copilot: 企業用の場合は、管理者に言ってもらってください。スキル(Agent Builder、試しの
-  段階)は、組織が Microsoft Frontier Program に入っていて、Copilot のライセンスがあるときに使え、
-  使えるエージェントは管理者が決めます
+- Microsoft 365 Copilot: 企業用の場合は、管理者に言ってもらってください。スキル(Agent Builder)は、
+  Microsoft 365 Copilot Chat が使える Microsoft 365 のサブスクリプションで使えます。Copilot の追加の
+  ライセンスは要りません
 - ChatGPT: スキルが使えるワークスペースで、スキルとして入れます。スキルが使えないときは、
   このファイルの中身をチャットに貼って使います
 
 出典: Anthropic「Use skills in Claude」(https://support.claude.com/en/articles/12512180-use-skills-in-claude)、
 Google「Create & manage skills for Gemini Apps」(https://support.google.com/gemini/answer/17094296)、
 OpenAI Academy「Skills」(https://academy.openai.com/public/clubs/work-users-ynjqu/resources/skills)、
-Microsoft Learn「Add custom skills to your declarative agent in Agent Builder (preview)」
-(https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/agent-builder-add-skills)。
-2026-10-03 に確かめました。
+Microsoft Learn「Add skills to your declarative agent in Agent Builder」
+(https://learn.microsoft.com/en-us/plugins/agent-builder-add-skills)。
+2026-10-03 に確かめました。Microsoft Learn は、ページが移ったので、2026-12-07 に確かめ直しました。

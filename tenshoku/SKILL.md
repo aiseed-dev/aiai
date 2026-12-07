@@ -64,7 +64,7 @@ description: AI をよく使う人が転職を考えるときに、AI と一緒�
 
 - Anthropic の研究者が、16 の Claude のエージェントに C のコンパイラーを Rust で一から書かせ、約 2 週間、
   API の費用 2 万米ドル弱で、約 10 万行のコンパイラーができました。Linux 6.9 をビルドできます
-  (Anthropic、2026-02-05、https://www.anthropic.com/engineering/building-c-compiler)
+  (Anthropic、2026-02-05、https://www.anthropic.com/research/building-c-compiler)
 - Cursor では、数百のエージェントを約 1 週間動かし、Web ブラウザーを一から書かせました。1,000 のファイルで、
   100 万行を超えます(Cursor、2026-01-14、https://cursor.com/blog/scaling-agents)
 - Airbnb は、約 3,500 のテストのファイルの書き換えを、人の手なら 1 年半と見積もっていた所、LLM を使って
@@ -81,4 +81,4 @@ description: AI をよく使う人が転職を考えるときに、AI と一緒�
 覚えたことを使って、会社の仕組みの中で作るか、人に頼みます。記録も手引きも本人の物なので、会社を移っても
 持っていけます。
 
-出典はどれも 2026-10-02 に確かめました。
+出典はどれも 2026-10-02 に確かめました。Anthropic の記事は、ページが移ったので、2026-12-07 に確かめ直しました。
