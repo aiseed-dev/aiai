@@ -462,6 +462,54 @@ class ServerTest(unittest.TestCase):
         self.restart(env={"TAMESHI_TEST_KEEP_DAYS": "10"}, run=lambda fn: fn())
         self.assertEqual(self.c.get(f"/api/jobs/{jid}", headers=t).status_code, 404)
 
+    # ---- the record the owner improves aiai from -----------------------------------------------------------
+
+    def kiroku(self):
+        """The lines of the record, of all the days."""
+        folder = os.path.join(self.tmp.name, "kiroku")
+        lines = []
+        for name in sorted(os.listdir(folder)):
+            if name.endswith(".jsonl"):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    lines += [json.loads(x) for x in f]
+        return lines
+
+    def test_what_is_written_and_answered_is_kept_without_the_address(self):
+        h = self.google("u1")
+        self.chat(h, text="毎朝、同じ表を作っています")
+        self.c.post("/api/kaizen", json={"messages": [{"role": "user", "text": "表の並びが毎回ずれます"}]}, headers=h)
+        self.c.post("/api/jobs", data={"kind": "sekkei", "note": "店の在庫"}, files=SKILL, headers=h)
+        chat, kaizen, job = self.kiroku()
+        self.assertEqual((chat["kind"], chat["guide"], chat["turn"]), ("chat", "rireki", 1))
+        self.assertEqual((chat["said"], chat["answer"]), ("毎朝、同じ表を作っています", "答え #1"))
+        self.assertEqual((kaizen["kind"], kaizen["said"]), ("kaizen", "表の並びが毎回ずれます"))
+        self.assertEqual((job["kind"], job["status"], job["note"], job["materials"]), ("sekkei", "done", "店の在庫", ["SKILL.md"]))
+        self.assertEqual(sorted(job["results"]), ["docs/design.adoc", "docs/kakunin.adoc", "docs/manual.adoc"])
+        self.assertEqual(len({chat["who"], kaizen["who"], job["who"]}), 1)  # one person, one number
+        with open(os.path.join(self.tmp.name, "kiroku", sorted(os.listdir(os.path.join(self.tmp.name, "kiroku")))[-1]), encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn("u1", text)  # neither the address nor the ID of the sign-in
+        self.assertNotEqual(self.kiroku_who(self.google("u2")), chat["who"])
+
+    def kiroku_who(self, h):
+        self.chat(h)
+        return self.kiroku()[-1]["who"]
+
+    def test_the_record_is_kept_90_days_or_not_at_all(self):
+        h = self.google("u1")
+        self.chat(h)
+        folder = os.path.join(self.tmp.name, "kiroku")
+        for name in ("2000-01-01.jsonl", "2999-01-01.jsonl"):
+            open(os.path.join(folder, name), "w").close()
+        self.restart(run=lambda fn: fn())
+        self.c.get("/api/info")
+        self.chat(self.google("u2"))  # a call that signs in purges the old files
+        self.assertEqual(sorted(n for n in os.listdir(folder) if n.startswith(("2000", "2999"))), ["2999-01-01.jsonl"])
+        before = len(self.kiroku())
+        self.restart(env={"TAMESHI_KIROKU_DAYS": "0"}, run=lambda fn: fn())
+        self.chat(self.google("u3"))
+        self.assertEqual(len(self.kiroku()), before)
+
     # ---- registering with an ID and a password, and the owner's approval ----------------------------------
 
     def register(self, uid="taro", password="himitsu-no-pass"):

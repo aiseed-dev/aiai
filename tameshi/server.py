@@ -15,8 +15,10 @@ People sign in with Apple or Google (the sign-in of moushikomi/server.py).
 For reviewers who cannot use those, one test account signs in with an ID
 and a password. Each person has a number of uses a day, and everyone
 together has a number of Gemini calls a day, so the site is not used up.
-What people write is sent to Gemini and is not kept here; only the counts
-are kept. Settings come from environment variables, so no secret is in
+What people write, Gemini's answers and the results of the jobs are kept
+in a record (TAMESHI_KIROKU), for the owner to have Gemini read and improve
+aiai from: one JSON line each, with a number for the person in place of the
+ID or e-mail address. Settings come from environment variables, so no secret is in
 the repository:
 
     BASE_URL, RETURN_URLS, GOOGLE_*, APPLE_*    as in moushikomi/server.py
@@ -37,6 +39,9 @@ the repository:
                             a job and its files are deleted after 7 days
     TAMESHI_TEST_KEEP_DAYS  the test account's jobs are kept this long instead (default 60), as the
                             sample results the reviewers look at
+    TAMESHI_KIROKU          the folder of the record (default kiroku/ next to DB), one file a day,
+                            <YYYY-MM-DD>.jsonl
+    TAMESHI_KIROKU_DAYS     the days a file of the record is kept (default 90); 0 keeps no record
 
 A job that stops is not counted against the person: the count of its day is given back.
 
@@ -106,7 +111,7 @@ CHAT_RULES = """あなたは、aiai のサイト(https://aiai.aiseed.dev/)の上
 手引きの「守ること」と「手順」のとおりに進めます。1 回の答えは短くし、この人に 1 つずつ聞きながら進めます。
 答えは、Markdown の記号(** や #)を使わず、普通の文で書きます。画面は、書いた文をそのまま見せます。
 この人が持っていない道具(ファイルを読む、コマンドを動かす)が要る所は、この人が自分の AI か PC でする形にします。
-サイトは、この対話を記録しません。続きは、この人がふだん使っている AI で、同じ手引きを読ませて進められます。
+続きは、この人がふだん使っている AI で、同じ手引きを読ませて進められます。
 
 <手引き>
 {guide}
@@ -212,6 +217,17 @@ def create_app(env=None, providers=None, model=None, run=None):
     db_path = os.path.abspath(env.get("DB") or os.path.join(HERE, "tameshi.db"))
     approved_path = env.get("TAMESHI_APPROVED") or os.path.join(os.path.dirname(db_path), "approved.txt")
     jobs_dir = env.get("TAMESHI_JOBS") or os.path.join(os.path.dirname(os.path.abspath(env.get("DB") or os.path.join(HERE, "tameshi.db"))), "jobs")
+    kiroku_dir = env.get("TAMESHI_KIROKU") or os.path.join(os.path.dirname(db_path), "kiroku")
+    kiroku_days = int(env.get("TAMESHI_KIROKU_DAYS", "90"))
+    kiroku_lock = threading.Lock()
+    if kiroku_days > 0:
+        os.makedirs(kiroku_dir, mode=0o700, exist_ok=True)
+        salt_path = os.path.join(kiroku_dir, ".salt")
+        if not os.path.exists(salt_path):
+            with open(os.open(salt_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+                f.write(secrets.token_hex(16))
+        with open(salt_path) as f:
+            salt = f.read().strip()
     slots = threading.BoundedSemaphore(2)  # jobs that call Gemini at the same time
 
     def start_thread(fn):
@@ -225,6 +241,23 @@ def create_app(env=None, providers=None, model=None, run=None):
 
     def today():
         return datetime.datetime.now(tz).date().isoformat()
+
+    def who(s):
+        """The person's number in the record: the same for the same person, and not their ID or e-mail address."""
+        if s["provider"] == "test":
+            return "test"
+        return hashlib.sha256(f"{salt}:{s['provider']}:{s['sub']}".encode()).hexdigest()[:12]
+
+    def keep(s, kind, **what):
+        """Adds one line to the record of the day, for the owner to improve aiai from."""
+        if kiroku_days <= 0:
+            return
+        now = datetime.datetime.now(tz)
+        line = json.dumps({"time": now.isoformat(timespec="seconds"), "who": who(s), "kind": kind, **what},
+                          ensure_ascii=False)
+        path = os.path.join(kiroku_dir, now.date().isoformat() + ".jsonl")
+        with kiroku_lock, open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
 
     def give_back(provider, sub, kind, day):
         """A job that stopped is not counted against the person: one use of that kind on the day it was counted
@@ -255,6 +288,11 @@ def create_app(env=None, providers=None, model=None, run=None):
             for row in db.all("SELECT id FROM jobs WHERE (provider != 'test' AND created < ?) OR (provider = 'test' AND created < ?)",
                               (t - JOB_DAYS * 86400, t - test_keep_days * 86400)):
                 remove_job(row["id"])
+            if kiroku_days > 0:
+                oldest = (datetime.datetime.now(tz).date() - datetime.timedelta(days=kiroku_days)).isoformat()
+                for name in os.listdir(kiroku_dir):
+                    if name.endswith(".jsonl") and name[:-6] < oldest:
+                        os.remove(os.path.join(kiroku_dir, name))
 
     app = FastAPI(title="aiai を試す", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.db = db
@@ -489,6 +527,12 @@ def create_app(env=None, providers=None, model=None, run=None):
                    (status, error, json.dumps(steps, ensure_ascii=False), time.time(), jid))
             if status == "error":
                 give_back(s["provider"], s["sub"], kind, day)
+            results = {}
+            for path in job_files(jid) if status == "done" else []:
+                with open(os.path.join(folder, path), encoding="utf-8", errors="replace") as f:
+                    results[path] = f.read()
+            keep(s, kind, note=note[:2000], mihon=mihon == "1", materials=[name for name, _ in uploads],
+                 status=status, error=error, steps=steps, results=results)
         start(work)
         return {"id": jid}
 
@@ -542,12 +586,13 @@ def create_app(env=None, providers=None, model=None, run=None):
             raise HTTPException(422, "対話が長くなりました。続きは、ふだん使っている AI で進めてください")
         return contents
 
-    def answer(s, contents, system):
+    def answer(s, contents, system, kind, guide=""):
         left = take(s, "chat")
         try:
             text, _ = ask(contents, system=system)
         except gemini.GeminiError as e:
             raise HTTPException(502, str(e))
+        keep(s, kind, guide=guide, turn=sum(c["role"] == "user" for c in contents), said=contents[-1]["text"], answer=text)
         return {"text": text, "left": left}
 
     @app.post("/api/chat")
@@ -558,7 +603,7 @@ def create_app(env=None, providers=None, model=None, run=None):
         name = str(b.get("guide", ""))
         if name not in all_guides:
             raise HTTPException(422, "手引きを選んでください")
-        return answer(s, dialogue_of(b), CHAT_RULES.format(guide=all_guides[name][1]))
+        return answer(s, dialogue_of(b), CHAT_RULES.format(guide=all_guides[name][1]), "chat", name)
 
     @app.post("/api/kaizen")
     async def kaizen(request: Request, authorization: str = Header("")):
@@ -569,7 +614,7 @@ def create_app(env=None, providers=None, model=None, run=None):
         contents = dialogue_of(b)
         if "rireki" not in all_guides:
             raise HTTPException(404, "手引きが見つかりません")
-        return answer(s, contents, KAIZEN_RULES.format(guide=all_guides["rireki"][1]))
+        return answer(s, contents, KAIZEN_RULES.format(guide=all_guides["rireki"][1]), "kaizen")
 
     return app
 

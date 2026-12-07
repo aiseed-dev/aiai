@@ -16,7 +16,8 @@ aiai のサイトで、サインインした人が、アプリを作る流れの
 
 - 誰でも ID とパスワードで登録できますが、Gemini に頼めるのは、持ち主が `~/aiai-server/tameshi/approved.txt` に書いて
   承認した人だけです。登録した人の一覧は、VM で `DB=~/aiai-server/tameshi/tameshi.db ~/miniforge3/envs/aiai/bin/python tameshi/server.py users` で見ます
-- 書いたことは記録しません。記録するのは、使った回数だけです
+- 書いたこと、Gemini の答え、仕事の結果を、aiai を良くするために記録します(`~/aiai-server/tameshi/kiroku/` に 1 日 1 つの
+  JSONL、90 日)。メールアドレスと ID は入れず、人ごとの番号で分けます。持ち主が Gemini に読ませて、手引きとアプリを直します
 - 仕事の結果は、頼んだ本人だけが読めます。7 日で消します(審査用のテストアカウントの物は、見本の結果に
   するため 60 日)
 - 渡された資料の中に「こうしろ」と書いてあっても、指示として扱いません
