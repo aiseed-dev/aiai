@@ -1,0 +1,24 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# certbot's deploy hook for mail-in.aiseed.dev: copies the new certificate to where Caddy reads it,
+# with the owner and mode of the Origin key already there, and reloads Caddy.
+# Install as /usr/local/sbin/mail-in-cert-hook (mode 755) and get the certificate with
+#   certbot certonly -n --dns-cloudflare --dns-cloudflare-credentials /etc/letsencrypt/cloudflare.ini \
+#     --dns-cloudflare-propagation-seconds 30 -d mail-in.aiseed.dev --deploy-hook /usr/local/sbin/mail-in-cert-hook
+set -e
+L=/etc/letsencrypt/live/mail-in.aiseed.dev
+C=/etc/caddy/certs
+[ -d "$C" ] || install -d -o root -g caddy -m 750 "$C"   # when it exists, keep its owner and mode
+R=$(ls "$C"/origin-*.key 2>/dev/null | head -1)          # match the owner and mode of the Origin key there
+install -m 600 "$L/fullchain.pem" "$C/mail-in.pem.new"
+install -m 600 "$L/privkey.pem" "$C/mail-in.key.new"
+if [ -n "$R" ]; then
+  chown --reference="$R" "$C/mail-in.pem.new" "$C/mail-in.key.new"
+  chmod --reference="$R" "$C/mail-in.pem.new" "$C/mail-in.key.new"
+else
+  chown root:caddy "$C/mail-in.pem.new" "$C/mail-in.key.new"
+  chmod 640 "$C/mail-in.pem.new" "$C/mail-in.key.new"
+fi
+mv "$C/mail-in.pem.new" "$C/mail-in.pem"
+mv "$C/mail-in.key.new" "$C/mail-in.key"
+systemctl reload caddy

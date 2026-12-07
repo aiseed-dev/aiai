@@ -179,7 +179,7 @@ mail-in.aiseed.dev {
 
 Cloudflare の SSL を Full (strict) にしているとき、Caddy の証明書に `mail-in.aiseed.dev` の名前が無いと、Cloudflare が
 526 を返し、メールが届きません。そのため、`mail-in.aiseed.dev` の証明書は certbot で取り、取り直したときは、certbot の
-deploy hook(`/usr/local/sbin/mail-in-cert-hook`)が `/etc/caddy/certs/` に写して、Caddy を読み直させます。
+deploy hook(このフォルダーの `mail-in-cert-hook` を `/usr/local/sbin/` に置いた物)が `/etc/caddy/certs/` に写して、Caddy を読み直させます。
 
 `mail-in.aiseed.dev` のアクセスのログは点けません(`X-Mail-From` と `X-Rcpt-To` が残るためです)。
 
