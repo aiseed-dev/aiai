@@ -13,7 +13,7 @@ person who is not signed in to the sign-in screen first (design 5.1). Signing in
 of their own, /app/tameshi/signin and /app/tameshi/touroku (design 5.7); a person who has done either returns
 to the stage that was open, with what was written still in it, and presses the button again.
 The session number is kept in the browser's or the app's
-own storage (SharedPreferences, key aiai.tameshi.token, as in soudan_view.py), so a reload or reopening stays
+own storage (SharedPreferences, key aiai.tameshi.token), so a reload or reopening stays
 signed in until the server refuses it (401) or the person signs out; either removes it (design 5.6).
 Settings:
 

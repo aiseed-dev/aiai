@@ -3,8 +3,8 @@
 from a project without billing stays in the free tier); otherwise Vertex AI
 on Google Cloud with the machine's service account. Used by the site's
 features that run on the server: the site search of site/server.py, the
-guide dialogue and the news of tameshi/server.py, and the automatic fixes
-of tools/kaiseki_jidou.py. Only the standard library is used.
+guide dialogue of tameshi/server.py, and the automatic fixes of
+tools/kaiseki_jidou.py. Only the standard library is used.
 
     text, sources = generate(contents, system="...", search=True)
     png = image("スマートフォンの画面の絵 ...")

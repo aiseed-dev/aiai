@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tries site/make_site.py: Markdown, the news adoc and the user manual (AsciiDoc) as
+"""Tries site/make_site.py: Markdown and the user manual (AsciiDoc) as
 aiai writes them, and a build of the whole site into a temporary folder.
 
     python site/test_site.py
@@ -119,47 +119,13 @@ class AdocTest(unittest.TestCase):
         self.assertIn("<sup>[1]</sup>", make_site.adoc_inline("本文です。^[1]^"))
 
 
-NEWS = """= aiai ニュース 2026-09-30
-:日付: 2026-09-30
-
-== 架空の見出し
-:分野: 鳥獣対策
-:国・地域: 日本
-
-何があったかを、
-2 文で書きます。
-
-出典: 架空の資料、https://example.jp/a 、2026-09-30 に確かめました +
-出典: 架空の資料 2、https://example.jp/b 、2026-09-30 に確かめました
-"""
-
-
-class NewsTest(unittest.TestCase):
-    def test_one_day(self):
-        title, date, entries = make_site.read_news(NEWS)
-        self.assertEqual((title, date, len(entries)), ("aiai ニュース 2026-09-30", "2026-09-30", 1))
-        e = entries[0]
-        self.assertEqual(e["attrs"], {"分野": "鳥獣対策", "国・地域": "日本"})
-        self.assertEqual(e["paras"][0], (False, "何があったかを、2 文で書きます。"))
-        src, body = e["paras"][1]
-        self.assertTrue(src)
-        self.assertEqual(body.count("<br>"), 1)
-        self.assertIn('<a href="https://example.jp/b">', body)
-
-
 class BuildTest(unittest.TestCase):
     def test_the_whole_site(self):
         with tempfile.TemporaryDirectory() as tmp:
-            news = os.path.join(tmp, "news")
-            os.makedirs(news)
-            with open(os.path.join(news, "2026-09-30.adoc"), "w", encoding="utf-8") as f:
-                f.write(NEWS)
             out = os.path.join(tmp, "public")
             make_site.OUT = out
-            days = make_site.load_news(news)
-            make_site.load_news = lambda folder=None: days
             make_site.main()
-            for path in ("index.html", "top.css", "kangaekata.html", "news/index.html", "news/2026-09-30.html",
+            for path in ("index.html", "top.css", "kangaekata.html",
                          "skills/rireki.html", "skills/keikaku.html", "sagasu.html", "sagasu.json", "404.html",
                          "kaiseki/index.html", "kaiseki.js", "kaiseki-aiai.js", "sagasu.js", "tsukaikata.html", "tameshi.html",
                          "tsukaikata/manual.pdf", "eizou.html"):
@@ -205,6 +171,8 @@ class BuildTest(unittest.TestCase):
                 self.assertNotIn("^[", shoukai)
             self.assertFalse(os.path.exists(os.path.join(out, "katsuyou.html")))  # server.py sends it to 使い方
             self.assertFalse(os.path.exists(os.path.join(out, "tameshi.js")))
+            for gone in ("news", os.path.join("skills", "news.html")):  # the news was taken out on 2026-12-07
+                self.assertFalse(os.path.exists(os.path.join(out, gone)), gone)
             with open(os.path.join(out, "tameshi.html"), encoding="utf-8") as f:  # the old page sends # places to the app
                 self.assertIn('"/app/tameshi" + (', f.read())
             # the page 使い方 is the short form of the manual: the four sections, the figure, the links to the rest
@@ -263,10 +231,9 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(top.count('href="/skills/rireki.html">手引きを読んで、始める'), 1)
             self.assertLess(rest.index("色の付いた段は、Gemini で試せます"), rest.index("手引きを読んで、始める"))
             self.assertEqual(top.count('class="card-link"'), 6)
-            # the card to the self-fixing site stands where the news card was: the news is in the menu and the footer
             self.assertIn('<a class="card-link" href="/kaiseki/">', top)
             self.assertIn("<strong>読まれ方の記録で、自分で直す</strong><span>Cookie を置かずに記録し、Gemini が毎日サイトを少しずつ直す</span>", top)
-            self.assertNotIn('<a class="card-link" href="/news/">', top)
+            self.assertNotIn('href="/news/', top)
             # step 1 has a button that copies the guide, where the others have "Gemini で試す": the whole SKILL.md is in the page
             self.assertEqual(top.count(button), 1)
             # and beside each step, "スキルをコピー"; beside each step Gemini does, it stands left of "Gemini で試す": six buttons that copy the one guide
@@ -293,14 +260,12 @@ class BuildTest(unittest.TestCase):
                 end = re.search(r"p\.nagare-step\.tsukuru \{([^}]*)\}", f.read())[1]
             self.assertIn("background: transparent", end)
             self.assertIn("color: var(--accent)", end)
-            for href in ("/tsukaikata.html", "/kangaekata.html", "/kiji/", "/news/", "/eizou.html", "/tsukaikata.html#tools", "/kaiseki/", "/sagasu.html"):
+            for href in ("/tsukaikata.html", "/kangaekata.html", "/kiji/", "/eizou.html", "/tsukaikata.html#tools", "/kaiseki/", "/sagasu.html"):
                 self.assertIn(f'href="{href}"', top)
             self.assertNotIn("<script", top.split('<section id="mokuji"')[1].split("</main>")[0])
             for place in ("kaizen", "sekkei", "tesuto"):  # the 作る tab of the app, by the field's name
                 self.assertIn(f'class="nagare-try" href="/app/tameshi/{place}"', top)
             self.assertNotIn("/tameshi.html", top)
-            with open(os.path.join(out, "news", "index.html"), encoding="utf-8") as f:
-                self.assertIn("架空の見出し", f.read())
             with open(os.path.join(out, "skills", "rireki.html"), encoding="utf-8") as f:
                 skill = f.read()
             self.assertIn("/skills/rireki.zip", skill)
@@ -313,8 +278,7 @@ class BuildTest(unittest.TestCase):
             footer = re.search(r"<footer>.*?</footer>", top, re.S)[0]
             self.assertIn("一緒に使う物</a>", footer)
             self.assertNotIn("aiai-tools", footer)
-            pages = {"tsukaikata.html": "/tsukaikata.html", "news/index.html": "/news/", "news/2026-09-30.html": "/news/",
-                     "kangaekata.html": "/kangaekata.html", "kiji/index.html": "/kiji/", "sagasu.html": "/sagasu.html",
+            pages = {"tsukaikata.html": "/tsukaikata.html", "kangaekata.html": "/kangaekata.html", "kiji/index.html": "/kiji/", "sagasu.html": "/sagasu.html",
                      "skills/rireki.html": "", "kaiseki/index.html": ""}
             for path, current in pages.items():
                 with open(os.path.join(out, path), encoding="utf-8") as f:
@@ -333,8 +297,6 @@ class BuildTest(unittest.TestCase):
             self.assertNotIn("card-more", top)
             with open(os.path.join(out, "sagasu.json"), encoding="utf-8") as f:
                 index = json.load(f)
-            self.assertIn({"u": "/news/2026-09-30.html", "t": "ニュース 2026-09-30"},
-                          [{"u": e["u"], "t": e["t"]} for e in index])
             self.assertTrue(any(e["u"].startswith("/kangaekata.html#") and e["h"] for e in index))
             self.assertTrue(all({"u", "t", "h", "x"} <= set(e) <= {"u", "t", "h", "x", "k"} for e in index))
 
@@ -405,8 +367,7 @@ class WakuTest(unittest.TestCase):
         for url in ("/skills/rireki.html", "/tsukaikata.html", "/kangaekata.html", "/shoukai/weather.html", "/kiji/mamoru.html"):
             self.assertIn('<aside class="waku"', pages[url], url)
             self.assertIn('<main class="doc has-waku">', pages[url], url)
-        self.assertTrue(any(u.startswith("/news/2") and 'class="waku"' in t for u, t in pages.items()))
-        for url in ("/index.html", "/sagasu.html", "/404.html", "/kaiseki/index.html", "/kaiseki/kiroku.html", "/news/index.html", "/kiji/index.html"):
+        for url in ("/index.html", "/sagasu.html", "/404.html", "/kaiseki/index.html", "/kaiseki/kiroku.html", "/kiji/index.html"):
             self.assertNotIn('class="waku"', pages[url], url)
 
     def test_without_a_record_the_order_of_the_manual_decides(self):

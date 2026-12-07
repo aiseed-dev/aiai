@@ -245,7 +245,7 @@ class Store:
             return self.db.execute(sql, args).rowcount
 
 
-# The sign-in tables; other servers (soudan/) add their own tables after these
+# The sign-in tables; other servers (tameshi/) add their own tables after these
 SIGN_IN_SCHEMA = """
         PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS states (state TEXT PRIMARY KEY, provider TEXT, nonce TEXT,

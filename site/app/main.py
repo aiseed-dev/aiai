@@ -3,20 +3,16 @@
 the same code is meant to become the iPhone and Android app with flet build.
 
 It shows the skills (each folder's SKILL.md, copied into assets/skills/ by
-site/make_assets.py), the thinking behind aiai (assets/kangaekata.md), the
-news (assets/news/*.adoc) and the second opinion (soudan_view.py, which
-talks to soudan/server.py). A skill can be copied whole, to paste into the
-person's own AI.
+site/make_assets.py) and the thinking behind aiai (assets/kangaekata.md).
+A skill can be copied whole, to paste into the person's own AI.
 """
 import os
 import re
 
 import flet as ft
 from kiroku_view import LOCAL, KirokuView
-from news_view import NewsView
 from server_view import ServerView
 from kaiseki_view import KaisekiView
-from soudan_view import SoudanView
 from tameshi_view import TameshiView
 from manual_view import manual_controls
 from glyphs import preload
@@ -26,11 +22,11 @@ ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 SITE = os.environ.get("AIAI_SITE", "http://127.0.0.1:8020").rstrip("/")
 
 # The order and grouping of the skills on the list; others come last
-GROUPS = [("AI の活用法", ["rireki", "website", "moushikomi", "genba", "kaiseki", "kanri", "news"]),
+GROUPS = [("AI の活用法", ["rireki", "website", "moushikomi", "genba", "kaiseki", "kanri"]),
           ("手引き", ["tenshoku", "kigyou", "gakusei", "keikaku"])]
 ICONS = {"rireki": ft.Icons.HISTORY, "tenshoku": ft.Icons.WORK_OUTLINE, "kigyou": ft.Icons.STOREFRONT, "gakusei": ft.Icons.SCHOOL, "genba": ft.Icons.PHOTO_CAMERA,
          "website": ft.Icons.LANGUAGE, "moushikomi": ft.Icons.EVENT_AVAILABLE, "keikaku": ft.Icons.GRASS,
-         "kaiseki": ft.Icons.INSIGHTS, "kanri": ft.Icons.SHIELD_OUTLINED, "news": ft.Icons.NEWSPAPER}
+         "kaiseki": ft.Icons.INSIGHTS, "kanri": ft.Icons.SHIELD_OUTLINED}
 STEPS = [("1", "手引きを選ぶ"), ("2", "あなたの AI に貼る"), ("3", "対話しながら作る")]
 MAX_WIDTH = 960  # the screen's content is at most this wide on a PC, and in the middle
 
@@ -66,32 +62,11 @@ def load_skills(folder):
     return out
 
 
-def load_news(folder):
-    """[(date, title, body)] from folder/*.adoc, newest first."""
-    items = []
-    if not os.path.isdir(folder):
-        return items
-    for f in os.listdir(folder):
-        if not f.endswith(".adoc"):
-            continue
-        title, date, body = "", f[:10], []
-        for line in read(os.path.join(folder, f)).splitlines():
-            if line.startswith("= ") and not title:
-                title = line[2:].strip()
-            elif line.startswith(":日付:"):
-                date = line.split(":", 2)[2].strip()
-            elif not line.startswith(":"):
-                body.append(line)
-        items.append((date, title, "\n".join(body).strip()))
-    return sorted(items, reverse=True)
-
-
 async def main(page: ft.Page):
     page.title = "aiai — AI 時代の AI 活用法"
     page.padding = 0
     page.theme = ft.Theme(color_scheme_seed=ft.Colors.TEAL)
     skills = load_skills(os.path.join(ASSETS, "skills"))
-    news = load_news(os.path.join(ASSETS, "news"))
     clipboard = ft.Clipboard()
     prefs = ft.SharedPreferences()
     body = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=12)
@@ -189,19 +164,6 @@ async def main(page: ft.Page):
         text = re.sub(r"(?m)^\{\{fig:[\w-]+\}\}\n?", "", read(os.path.join(ASSETS, "kangaekata.md")))
         show([heading("考え方"), markdown(text)])
 
-    def show_news():
-        controls = [heading("お知らせ")]
-        for date, title, text in news:
-            controls.append(ft.Card(ft.Container(ft.Column([
-                note(date), ft.Text(title, size=16, weight=ft.FontWeight.BOLD), ft.Text(text)], spacing=6),
-                padding=16)))
-        if not news:
-            controls.append(note("まだありません。"))
-        show(controls)
-
-    soudan = SoudanView(page, prefs, show)
-    await soudan.start()
-
     # The 作る tab: the steps of the flow that Gemini does. The address /tameshi/<place> opens it
     tameshi = TameshiView(page, prefs, show, body)
 
@@ -217,21 +179,11 @@ async def main(page: ft.Page):
             await preload(show, read(os.path.join(ASSETS, "manual", "manual.md")) if os.path.exists(os.path.join(ASSETS, "manual", "manual.md")) else "")
         show(controls)
 
-    async def show_soudan():
-        show([ft.ProgressRing()])
-        await soudan.render()
-
-    kiroku = KirokuView(page, prefs, show)
+    kiroku = KirokuView(page, show)
 
     async def show_kiroku():
         show([ft.ProgressRing()])
         await kiroku.render()
-
-    news_edit = NewsView(page, show)
-
-    async def show_news_edit():
-        show([ft.ProgressRing()])
-        await news_edit.render()
 
     server = ServerView(page, show)
 
@@ -243,18 +195,14 @@ async def main(page: ft.Page):
     async def show_kaiseki():
         await kaiseki.render()
 
-    # The records tab reads this PC and the news tab writes to it, so they are there only
-    # when the app runs on the person's own PC; elsewhere the news is read-only
-    tabs = [show_list, show_tameshi, show_manual] + ([show_kiroku, show_server, show_kaiseki] if LOCAL else []) + [show_kangaekata, show_news_edit if LOCAL else show_news, show_soudan]
+    # The records tab reads this PC, so it and the tabs of the server and the reading record are there only
+    # when the app runs on the person's own PC
+    tabs = [show_list, show_tameshi, show_manual] + ([show_kiroku, show_server, show_kaiseki] if LOCAL else []) + [show_kangaekata]
 
     async def change(e):
         result = tabs[e.control.selected_index]()
         if result is not None:
             await result
-
-    async def open_soudan():
-        page.navigation_bar.selected_index = tabs.index(show_soudan)
-        await show_soudan()
 
     async def open_tameshi():
         page.navigation_bar.selected_index = tabs.index(show_tameshi)
@@ -264,9 +212,6 @@ async def main(page: ft.Page):
         # /tameshi/<place>, also coming back from sign-in with the code in the address
         if await tameshi.take_route(e.route):
             await open_tameshi()
-        # Coming back from the second opinion's sign-in: the code is in the address
-        elif await soudan.take_code(e.route):
-            await open_soudan()
 
     page.navigation_bar = ft.NavigationBar(
         destinations=[ft.NavigationBarDestination(icon=ft.Icons.MENU_BOOK, label="手引き"),
@@ -275,18 +220,13 @@ async def main(page: ft.Page):
         + ([ft.NavigationBarDestination(icon=ft.Icons.HISTORY, label="記録"),
             ft.NavigationBarDestination(icon=ft.Icons.SHIELD_OUTLINED, label="サーバー"),
             ft.NavigationBarDestination(icon=ft.Icons.INSIGHTS, label="解析")] if LOCAL else [])
-        + [ft.NavigationBarDestination(icon=ft.Icons.LIGHTBULB_OUTLINE, label="考え方"),
-                      ft.NavigationBarDestination(icon=ft.Icons.NEWSPAPER if LOCAL else ft.Icons.NOTIFICATIONS_NONE,
-                                                  label="ニュース" if LOCAL else "お知らせ"),
-                      ft.NavigationBarDestination(icon=ft.Icons.FORUM_OUTLINED, label="相談")],
+        + [ft.NavigationBarDestination(icon=ft.Icons.LIGHTBULB_OUTLINE, label="考え方")],
         on_change=change)
     page.on_route_change = route_change
     page.add(ft.SafeArea(column, expand=True))
     fit()
     if await tameshi.take_route(page.route):
         await open_tameshi()
-    elif await soudan.take_code(page.route):
-        await open_soudan()
     else:
         show_list()
 

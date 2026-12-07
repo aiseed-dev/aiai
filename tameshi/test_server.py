@@ -109,7 +109,8 @@ class ServerTest(unittest.TestCase):
     def test_info_lists_the_guides(self):
         info = self.c.get("/api/info").json()
         names = {g["name"] for g in info["guides"]}
-        self.assertTrue({"rireki", "news", "kaiseki"} <= names)
+        self.assertTrue({"rireki", "kanri", "kaiseki"} <= names)
+        self.assertNotIn("news", names)  # the news was taken out on 2026-12-07
         self.assertTrue(info["test_login"])
 
     def test_nothing_without_signing_in(self):

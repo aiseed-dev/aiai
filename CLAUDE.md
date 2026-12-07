@@ -2,7 +2,7 @@
 
 aiai は「AI 時代の AI 活用法」です。個人が、自分の AI と一緒に、度々聞いていることをアプリにし、
 自分の仕事のアプリと Web を作り、写真や映像を現場の判断に使い、解析の仕組みを広告ではなく改善に使い、
-自分のサーバーを守り、毎日のニュースを集めます。長所は、物を作っていく中で分かっていきます。
+自分のサーバーを守ります。長所は、物を作っていく中で分かっていきます。
 そのための見本とスキルを置くリポジトリです。履歴書、
 開業や就農の届出、Web サイト、経営計画、申し込みの仕組みのように、決まった形の書類や仕組みも、
 学んだことを仕事にする段として、AI と一緒に自分で作れるようにします。
@@ -61,7 +61,7 @@ aiai は「AI 時代の AI 活用法」です。個人が、自分の AI と一�
   OSS と AI で作る。本人の事業の Web サイト(`website/`)は静的なページなので、Cloudflare Pages で
   公開する(GitHub Pages は使わない)。aiai のサイトとアプリ(`site/`)は、Flet の画面を出すので、
   自分で持つサーバー(いまは Google Cloud の Compute Engine の VM)で出す
-- 記録を残す物(セカンドオピニオンの相談と出来事、`genba/` の写真の当たり外れなど)は、aiai の
+- 記録を残す物(`genba/` の写真の当たり外れなど)は、aiai の
   アプリ(`site/app/`)の画面にする
 - officework とは完全に独立させる。aiai は、公開されている officework を使う側で、officework の
   コードは直さず、公開されていない変更も当てにしない。aiai の中で作るのは、リボンの設定ファイルと
@@ -153,7 +153,7 @@ aiai は「AI 時代の AI 活用法」です。個人が、自分の AI と一�
 | `tools/caddy_imports.py` | VM の Caddy は mirai-climbing と共有で、その更新が `/etc/caddy/Caddyfile` を丸ごと書き替え、aiai の `import` の 2 行を消す。消えたら足し直し、`caddy validate` で確かめてから読み込み直す。VM では root の写し `/usr/local/sbin/aiai-caddy-imports` を、systemd の `aiai-caddy-imports.path`(書き替えたとき)と `.timer`(5 分ごと)が動かす。記録は `journalctl -u aiai-caddy-imports`。標準ライブラリだけ |
 | `kanri/hikae/` | メールの控え。deb2 の `/var/vmail` を、控えの機械が夜ごとに Debian の rsnapshot で、`rrsync -ro /` に縛った鍵で読むだけで取りに行く(自作の hikae.py と比べて 2026-12-07 に決めた)。設計書 `docs/design.adoc`、マニュアル `docs/manual.adoc`。写す物は `utsusu.txt` に書き、`tsukuru.py` が `rsnapshot.conf` を作る。HDD が無い夜は systemd の `mountpoint` で写さず、毎回 `ExecStopPost` で知らせ、月に 1 度 `kurabe.py` が写しと元を比べる |
 | `tools/kougeki.py` | サーバーが受けた攻撃を数える(SSH の試み、穴を探す HTTP の要求、外に開いている口)。`--out` で 1 日 1 つの記録(adoc と json)、`--ai gemini` で Gemini に読ませて所見を足す(Google Cloud ではサービスアカウントで、鍵を置かずに REST で呼ぶ)。VM では systemd の `aiai-kougeki.timer` が毎日 0 時 5 分(日本時間)に `~/aiai-server/` へ書く。アプリの「サーバー」のタブが取り込んで見せる。標準ライブラリだけ |
-| `rireki/` | 度々聞いていることを、アプリにする。チャットの履歴から何度も頼んでいることを数え、同じ作業はアプリに、同じ直しは AI への決まりにする(2026-10-13 に、長所を探す 12 の項目から書き替えた。12 の項目は、相談の報告書のために `soudan/報告の項目.md` に移した)。履歴の読み方は 3 種類: スキル、PC の AI の道具の記録、書き出したファイル。後の 2 つはアプリの「記録」のタブ(`site/app/kiroku.py`、`kiroku_view.py`)が読んで、本人の AI に渡す材料のファイルにする |
+| `rireki/` | 度々聞いていることを、アプリにする。チャットの履歴から何度も頼んでいることを数え、同じ作業はアプリに、同じ直しは AI への決まりにする(2026-10-13 に、長所を探す 12 の項目から書き替えた)。履歴の読み方は 3 種類: スキル、PC の AI の道具の記録、書き出したファイル。後の 2 つはアプリの「記録」のタブ(`site/app/kiroku.py`、`kiroku_view.py`)が読んで、本人の AI に渡す材料のファイルにする |
 | `tenshoku/` | 転職を考えるときのスキル。AI と小さなアプリを作り、作る中のやり取りから長所を見つけ、次の行動を決める |
 | `kigyou/` | 起業するときのスキル。誰に何を売るかを決め、小さく売って確かめ、企画書を書き、個人で始めるか法人(株式会社、合同会社)を作るかを選び、届出や登記まで進める。法人の設立の決まり(費用、流れ、設立の後の届出)は、`SKILL.md` に出典と確かめた日(2026-11-20)付き。人を雇うときの会社の決まり(財務規則、就業規則など)の標準の形は、2026-11-21 に aiai tools の `kitei/` に移した(発注者の決め: 会社を作る文書の一般的な物は aiai-tools に置く)。会社の実際の値は入れない。項目(`.koumoku.adoc`)はまだ無い |
 | `gakusei/` | AI の時代、何を学ぶか(高校生と大学の 1 回生向け)。`tenshoku/` と同じ考え方で、AI と小さなアプリを作り、作る中で長所を見つけ、学ぶことと次の行動を決める |
@@ -163,10 +163,10 @@ aiai は「AI 時代の AI 活用法」です。個人が、自分の AI と一�
 | `nougyou/` | 就農の手続き、青年等就農計画の項目、`keikaku/`(自然農法の経営計画のスキル) |
 | `website/` | Web サイトを作るスキル。`sample/` を写すとサイトのリポジトリになる |
 | `moushikomi/` | Apple ID か Google ID でサインインした人から申し込みを受ける仕組み(`server.py`)。項目は `.koumoku.adoc`、見本はパンの取り置き |
-| `soudan/` | セカンドオピニオンのサーバー(`server.py`)。募集に応じた人だけが、招待の番号で使う。当面は無料の研究サービスで、効果が確かめられたら、低額の会費で運営する(費用は主に API の利用料)。サインインは `moushikomi/server.py` の物を使う。確かめる観点は `観点/*.md` |
 | `office/` | officework の簡易版。リボンの設定ファイル(`ribbon.toml`)と Python のボタンだけ |
-| `site/` | aiai のサイトとアプリ。考え方と使い方、スキル、ニュースは Web のページで見せる。トップページ(`index.html`、`top.css`)は手で書いた HTML と CSS で、`make_site.py` がスキルごとのページ、考え方、ニュース(`news/*.adoc`)のページを `public/` に作る。`/app/` は Flet の画面(`app/main.py`)で、記録と相談のような道具の側に使い、そのまま `flet build` でアプリにできる形にする。`make_assets.py` が各 `SKILL.md` を `app/assets/skills/` に写す。`server.py` が両方を出す。https://aiai.aiseed.dev/ で出している(Compute Engine の VM、Caddy は同じ VM のほかの Web と共有し、aiai の分は `/etc/caddy/aiai.caddy`) |
-| `news/` | ニュース。`SKILL.md`(手引き)と `好み.adoc`(分野、地域、件数、扱わない物)で、誰でも自分の分野のニュースを自分の AI に作らせられる。`tsukuru.py` が Claude Code、Gemini CLI、Codex の CLI を動かして今日の adoc を書かせる。aiai のニュース(VLM と、VLM を使える建物の機器と鳥獣対策)はその見本で、1 日 1 つの adoc。人が読んで直してからコミットし、サイトに載る |
+| `site/` | aiai のサイトとアプリ。考え方と使い方、スキルは Web のページで見せる。トップページ(`index.html`、`top.css`)は手で書いた HTML と CSS で、`make_site.py` がスキルごとのページと考え方のページを `public/` に作る。`/app/` は Flet の画面(`app/main.py`)で、記録のような道具の側に使い、そのまま `flet build` でアプリにできる形にする。`make_assets.py` が各 `SKILL.md` を `app/assets/skills/` に写す。`server.py` が両方を出す。https://aiai.aiseed.dev/ で出している(Compute Engine の VM、Caddy は同じ VM のほかの Web と共有し、aiai の分は `/etc/caddy/aiai.caddy`) |
+
+ニュース(`news/`)とセカンドオピニオン(`soudan/`)は、aiai と seed の両方を手入れできないので、seed を先にするため、2026-12-07 に aiai から外した。
 
 ## 残っていること(2026-10-02 時点)
 
@@ -229,11 +229,6 @@ aiai は「AI 時代の AI 活用法」です。個人が、自分の AI と一�
   Python 3.13.5 の venv の両方で 17 の確かめが通り、偽の Apple と Google で画面を押して、サインインから
   取り消しまで確かめた(2026-10-01)。deb2 に置くときは、専用のユーザー、systemd、Caddy の後ろにする案を
   deb2 の側と話した。権限が要る作業は deb2 の側が発注者に確かめて進める
-- セカンドオピニオン(`soudan/`): サーバーは作り、偽の Apple と Google、偽のモデルで確かめた
-  (2026-10-02)。本物のモデル(Anthropic、OpenAI、Google)には、発注者の指示で 2026-10-03 につなぐ。
-  各社の公式の SDK のダウンロードと API のキーが要る。画面は aiai のアプリの「相談」のタブ。
-  置き場所は aiai のサイトの `/soudan/`(`site/server.py` が出す)。`moushikomi/` を aiai.aiseed.dev に
-  置く案とは、道筋が重ならない
 - 起業(`kigyou/`、2026-11-20 に書いた): 手引きだけで、定款、設立の登記の申請書、法人設立届出書の項目(`.koumoku.adoc`)は
   まだ無い。地方税の届出の期限は、確かめていないので書いていない。代表者の住所の
   非表示が株式会社のほかに広がるかは、法務省のページで確かめられなかった。まだ実際に人と AI で通して使っていない
@@ -242,15 +237,9 @@ aiai は「AI 時代の AI 活用法」です。個人が、自分の AI と一�
   https://aiai.aiseed.dev/ として出している。`site/server.py` を systemd の `aiai-site` で動かし、Caddy の
   後ろに置く。VM のコードは、コミット済みの物を `git archive` で写し、`sudo systemctl restart aiai-site` で
   入れ替える。`flet build` での iPhone と Android のアプリへの書き出しはまだ。
-  セカンドオピニオンの画面は「相談」のタブとして足し、`python site/try.py`(偽のサインインと
-  偽のモデル)で押して確かめた。`genba/` の記録の画面は、まだ
+  `genba/` の記録の画面は、まだ
 - `tenshoku/`、`gakusei/`、`genba/` のスキル(2026-10-02 に書いた)は、まだ実際に人と AI で通して
   使っていない。`genba/` にはプログラムを置いていない。動く例を置くかは、試してから決める
-- aiai ニュース(`news/`): 毎朝 7 時の定時の作業(Claude のデスクトップアプリの「Scheduled」の
-  aiai-news-daily)が、`news/tsukuru.py --prompt-only` の頼み文(手引き、好み、前の数日の見出し)に従って
-  下書きを作る(2026-10-04 に指示を切り替えた)。コミットは発注者が読んで直してから。`news/tsukuru.py --ai claude` で
-  手元からも、アプリの「ニュース」のタブからも作れる(2026-10-04 に動かして確かめた)。Gemini CLI と Codex は
-  資料で確かめただけで、まだ動かしていない
 - `office/` のボタンは macOS で、外からの run_macro でだけ確かめた。Linux と Windows、文書の画面のタブは未確認
 - 農地法第 3 条の許可申請書の項目、勤め先を辞めて就農するときの年金や保険の手続き。
   自然農法の経営計画ができてから作る

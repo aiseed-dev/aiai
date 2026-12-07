@@ -192,7 +192,6 @@ ____
 | https://aiai.aiseed.dev/skills/genba.html[現場で VLM を使う] | 畑、店、空き家、民泊の写真や映像を AI に読ませ、判断を助ける
 | https://aiai.aiseed.dev/skills/kaiseki.html[読まれ方の記録で、サイトを直す] | 読む人がどこで読み、何を探しているかを、Cookie を置かずに記録し、ページを直す
 | https://aiai.aiseed.dev/skills/kanri.html[自分のシステムを、自分で管理する] | 毎日のログを数えて AI に読ませ、自分のサーバーを守る
-| https://aiai.aiseed.dev/skills/news.html[自分の分野のニュースを作る] | 分野、地域、件数、扱わない物を決めて、毎朝の下書きを作らせる
 | https://aiai.aiseed.dev/skills/tenshoku.html[転職を考える] ・ https://aiai.aiseed.dev/skills/gakusei.html[AI の時代、何を学ぶか] ・ https://aiai.aiseed.dev/skills/keikaku.html[自然農法の経営計画] | 必要なときに
 |===
 

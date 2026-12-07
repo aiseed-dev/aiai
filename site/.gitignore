@@ -3,7 +3,7 @@
 # aiai's own images for the app's loading screen, tab icon and home-screen icon (the root .gitignore drops *.png)
 !app/assets/favicon.png
 !app/assets/icons/*.png
-# Copied from the skills, the news tastes and the user manual by make_assets.py
+# Copied from the skills and the user manual by make_assets.py
 app/assets/skills/
 app/assets/manual/
 # Made by site/server.py from the Flet that is installed, with aiai as its title

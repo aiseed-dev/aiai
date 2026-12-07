@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Builds the aiai web site into site/public/, from what the repository
-already holds: the hand-written top page (index.html, with the latest news
-put in), one page per skill (each folder's SKILL.md, with a button that
-copies it whole and its ZIP), the thinking behind aiai (app/assets/kangaekata.md)
-and the news (news/*.adoc, the ones a person has read and committed).
+already holds: the hand-written top page (index.html), one page per skill
+(each folder's SKILL.md, with a button that copies it whole and its ZIP) and
+the thinking behind aiai (app/assets/kangaekata.md).
 site/server.py serves the folder. Only the standard library is used.
 
     python site/make_site.py
@@ -26,9 +25,8 @@ ROOT = os.path.dirname(HERE)
 OUT = os.path.join(HERE, "public")
 
 # The order of the guides, and the label each guide's page shows; others come last
-STEPS = [("AI の活用法", ["rireki", "website", "moushikomi", "genba", "kaiseki", "kanri", "news"]),
+STEPS = [("AI の活用法", ["rireki", "website", "moushikomi", "genba", "kaiseki", "kanri"]),
          ("手引き", ["tenshoku", "kigyou", "gakusei", "keikaku"])]
-NEWS_ON_TOP = 3
 # The fixes Gemini makes by itself on the server (tools/kaiseki_jidou.py), when AIAI_JIDOU names their folder
 JIDOU = os.environ.get("AIAI_JIDOU", "")
 
@@ -134,7 +132,7 @@ def figure(name):
 
 def markdown(text, sources=False):
     """HTML of Markdown as aiai writes it. A line {{fig:name}} puts in a diagram. With sources, a paragraph that is
-    one parenthesis holding a URL (where a claim comes from) is a small, light line, as the news shows its sources."""
+    one parenthesis holding a URL (where a claim comes from) is a small, light line."""
     lines, out, i = text.splitlines(), [], 0
     while i < len(lines):
         line = lines[i]
@@ -400,60 +398,6 @@ def shoukai_pages(items):
     return pages
 
 
-# ---- reading the news -------------------------------------------------------------------
-
-
-def read_news(text):
-    """(title, date, [entries]) of one day's news adoc; an entry is a dict of
-    its heading, its attributes (分野, 国・地域) and its paragraphs as HTML."""
-    title, date, entries, attrs, para = "", "", [], {}, []
-
-    def close():
-        if para and entries:
-            # A line ending in " +" ends a line in the page too (the sources are written so)
-            groups, cur = [], []
-            for x in para:
-                if x.endswith(" +"):
-                    groups.append(cur + [x[:-2]])
-                    cur = []
-                else:
-                    cur.append(x)
-            groups += [cur] if cur else []
-            body = "<br>".join(inline(join_lines(g)) for g in groups)
-            entries[-1]["paras"].append((para[0].startswith("出典"), body))
-        para.clear()
-
-    for line in text.splitlines():
-        if line.startswith("== "):
-            close()
-            entries.append({"heading": line[3:].strip(), "attrs": {}, "paras": []})
-        elif line.startswith("= "):
-            title = line[2:].strip()
-        elif m := re.match(r":([^:]+): ?(.*)", line):
-            if entries:
-                entries[-1]["attrs"][m[1]] = m[2].strip()
-            else:
-                attrs[m[1]] = m[2].strip()
-        elif not line.strip():
-            close()
-        else:
-            para.append(line.rstrip())
-    close()
-    return title, attrs.get("日付", ""), entries
-
-
-def load_news(folder=os.path.join(ROOT, "news")):
-    """[(date, title, entries)] of news/YYYY-MM-DD.adoc, newest first."""
-    days = []
-    if os.path.isdir(folder):
-        for name in sorted(os.listdir(folder), reverse=True):
-            if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.adoc", name):
-                with open(os.path.join(folder, name), encoding="utf-8") as f:
-                    title, date, entries = read_news(f.read())
-                days.append((date or name[:10], title, entries))
-    return days
-
-
 # ---- the pages ----------------------------------------------------------------------------
 
 
@@ -465,8 +409,8 @@ def read(path):
 def current_menu(path):
     """The address of the menu item of the page that is open (the path under public/), or ''."""
     rel = os.path.relpath(path, OUT)
-    for prefix, href in (("tsukaikata.html", "/tsukaikata.html"), ("news/", "/news/"), ("kangaekata.html", "/kangaekata.html"),
-                         ("kiji/", "/kiji/"), ("sagasu.html", "/sagasu.html")):
+    for prefix, href in (("tsukaikata.html", "/tsukaikata.html"), ("kangaekata.html", "/kangaekata.html"), ("kiji/", "/kiji/"),
+                         ("sagasu.html", "/sagasu.html")):
         if rel == prefix or (prefix.endswith("/") and rel.startswith(prefix)):
             return href
     return ""
@@ -474,13 +418,13 @@ def current_menu(path):
 
 # The "あわせて読む" frame (kaiseki/sekkei.adoc, chapter 10): three of the site's guides and introductions, chosen from
 # the record by tools/kaiseki_jidou.py (waku.json). main() fills WAKU with what the cards show.
-FRAME_PREFIXES = ("/skills/", "/shoukai/", "/kiji/", "/news/")
+FRAME_PREFIXES = ("/skills/", "/shoukai/", "/kiji/")
 FRAME_PAGES = ("/tsukaikata.html", "/kangaekata.html")
 WAKU = {"cards": {}, "guides": [], "intros": []}  # cards: {url: (kind, title, description)}
 
 
 def has_frame(url):
-    """Guides, usage, introductions, articles, the way of thinking and each day's news carry the frame; the top page,
+    """Guides, usage, introductions, articles and the way of thinking carry the frame; the top page,
     search, the page not found, the lists and the record's pages do not."""
     return url in FRAME_PAGES or (url.startswith(FRAME_PREFIXES) and url.endswith(".html") and not url.endswith("/index.html"))
 
@@ -562,7 +506,6 @@ HEADER = """<header class="bar">
   <a class="logo" href="/"><span class="mark" aria-hidden="true"></span>aiai</a>
   <nav class="menu">
     <a href="/tsukaikata.html">使い方</a>
-    <a href="/news/">ニュース</a>
     <a href="/kangaekata.html">考え方</a>
     <a href="/kiji/">記事</a>
     <a href="/sagasu.html">探す</a>
@@ -572,7 +515,7 @@ HEADER = """<header class="bar">
 
 FOOTER = """<footer>
   <p><strong>aiai</strong> AI 時代の AI 活用法</p>
-  <p class="small"><a href="/tsukaikata.html">使い方</a> ・ <a href="/news/">ニュース</a> ・ <a href="/kangaekata.html">考え方</a> ・ <a href="/kiji/">記事</a> ・ <a href="/sagasu.html">探す</a> ・ <a href="/tsukaikata.html#tools">一緒に使う物</a> ・ <a href="/kaiseki/">読まれ方の記録</a> ・ <a href="/privacy.html">プライバシーポリシー</a></p>
+  <p class="small"><a href="/tsukaikata.html">使い方</a> ・ <a href="/kangaekata.html">考え方</a> ・ <a href="/kiji/">記事</a> ・ <a href="/sagasu.html">探す</a> ・ <a href="/tsukaikata.html#tools">一緒に使う物</a> ・ <a href="/kaiseki/">読まれ方の記録</a> ・ <a href="/privacy.html">プライバシーポリシー</a></p>
   <p class="small">文書は CC BY 4.0、コードは AGPL-3.0-or-later です。見本の人、店、数字は、すべて架空です。このサイトは、国や役所が作った物ではありません。</p>
 </footer>"""
 
@@ -708,87 +651,6 @@ def skill_page(name, step, title, description, raw, body):
 {COPY_SCRIPT}""", description)
 
 
-def entry_html(e, level=2):
-    tags = "".join(f'<span class="chip">{html.escape(v)}</span>' for v in e["attrs"].values() if v)
-    paras = "".join(f'<p class="{"src" if src else ""}">{body}</p>' for src, body in e["paras"])
-    return f'<article class="news-entry"><h{level}>{inline(e["heading"])}</h{level}><p class="chips">{tags}</p>{paras}</article>'
-
-
-FILTER_SCRIPT = """<script>
-/* The reader picks the areas they want; the choice is kept in this browser. */
-(function () {
-  var bar = document.getElementById("areas");
-  if (!bar) return;
-  var key = "aiai.news.areas", picked = {};
-  try { (JSON.parse(localStorage.getItem(key) || "[]")).forEach(function (a) { picked[a] = true; }); } catch (e) {}
-  function apply() {
-    var any = Object.keys(picked).some(function (a) { return picked[a]; });
-    bar.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", picked[b.dataset.area] ? "true" : "false"); });
-    document.querySelectorAll("[data-area]").forEach(function (el) {
-      if (el.tagName === "BUTTON") return;
-      el.hidden = any && !picked[el.dataset.area];
-    });
-    document.querySelectorAll(".news-day").forEach(function (d) {
-      d.hidden = !Array.prototype.some.call(d.querySelectorAll("li"), function (li) { return !li.hidden; });
-    });
-    try { localStorage.setItem(key, JSON.stringify(Object.keys(picked).filter(function (a) { return picked[a]; }))); } catch (e) {}
-  }
-  bar.addEventListener("click", function (ev) {
-    var b = ev.target.closest("button");
-    if (!b) return;
-    picked[b.dataset.area] = !picked[b.dataset.area];
-    apply();
-  });
-  apply();
-})();
-</script>"""
-
-
-def news_pages(days):
-    """{path: html} of the news list and one page per day. The list can be
-    narrowed to the areas the reader picks."""
-    pages = {}
-    rows, areas = [], []
-    for date, title, entries in days:
-        items = []
-        for e in entries:
-            area = e["attrs"].get("分野", "")
-            if area and area not in areas:
-                areas.append(area)
-            items.append(f'<li data-area="{html.escape(area)}"><span class="chip">{html.escape(area)}</span>{inline(e["heading"])}</li>')
-        rows.append(f'<section class="news-day"><h2><a href="/news/{date}.html">{html.escape(date)}</a></h2><ul>{"".join(items)}</ul></section>')
-        body = "".join(entry_html(e) for e in entries)
-        pages[f"news/{date}.html"] = page(title or f"aiai ニュース {date}", f"""<article>
-<p class="kicker"><a href="/news/">aiai ニュース</a></p>
-<h1>{html.escape(title or date)}</h1>
-<div class="prose">{body}</div>
-</article>""")
-    buttons = "".join(f'<button type="button" data-area="{html.escape(a)}" aria-pressed="false">{html.escape(a)}</button>' for a in areas)
-    picker = f'<p class="areas-head">読みたい分野だけにする</p><div class="areas" id="areas">{buttons}</div>' if len(areas) > 1 else ""
-    pages["news/index.html"] = page("aiai ニュース", f"""<article>
-<p class="kicker">ニュース</p>
-<h1>aiai ニュース</h1>
-<p class="lead">VLM(画像や動画を読む AI)と、VLM をこれから使える建物の機器と鳥獣対策のニュースです。</p>
-<p class="own-news">自分の分野のニュースは、自分の AI に作らせることができます。<a href="/skills/news.html">ニュースを作る手引き</a></p>
-{picker}
-<div class="prose">{"".join(rows) or "<p>まだありません。</p>"}</div>
-</article>
-{FILTER_SCRIPT}""", "VLM と、VLM を使える建物の機器と鳥獣対策のニュース")
-    return pages
-
-
-def latest_news(days, n=NEWS_ON_TOP):
-    """The top page's list of the newest entries."""
-    items = []
-    for date, _, entries in days:
-        for e in entries:
-            if len(items) < n:
-                area = e["attrs"].get("分野", "")
-                items.append(f'<li><a href="/news/{date}.html"><span class="date">{date}</span>'
-                             f'<span class="chip">{html.escape(area)}</span>{inline(e["heading"])}</a></li>')
-    return "<ul class=\"news-list\">" + "".join(items) + "</ul>" if items else "<p>まだありません。</p>"
-
-
 def plain(text, limit=160):
     """Text of Markdown or HTML without its marks, cut to a short line, for the search index."""
     text = re.sub(r"\{\{fig:[\w-]+\}\}|\s*\{#[\w-]+\}", "", text)
@@ -882,7 +744,7 @@ def adoc_entries(url, title, sections):
         {"u": f"{url}#{x['id']}", "t": title, "h": x["title"], "x": text(x["html"])} for x in sections[1:]]
 
 
-def search_index(skills, kangaekata, days, articles=(), pages=()):
+def search_index(skills, kangaekata, articles=(), pages=()):
     """[{u, t, h, x}] (address, title, heading, text) of the pages and their
     sections, which sagasu.js searches and the server's AI picks from. pages is
     [(address, title, sections)] of the pages made from AsciiDoc: 使い方 and the introductions."""
@@ -895,10 +757,6 @@ def search_index(skills, kangaekata, days, articles=(), pages=()):
         out.append({"u": f"/kangaekata.html#{m[2]}", "t": "考え方", "h": m[1], "x": plain(m[3])})
     for url, title, parts in pages:
         out += adoc_entries(url, title, parts)
-    for date, _, entries in days:
-        for e in entries:
-            text = " ".join(body for src, body in e["paras"] if not src)
-            out.append({"u": f"/news/{date}.html", "t": f"ニュース {date}", "h": e["heading"], "x": plain(text)})
     # words Gemini tied to a page (tools/kaiseki_jidou.py), so the search finds it by them
     words = {}
     for y in jidou("yougo.json", []):
@@ -1029,12 +887,7 @@ def kiroku_page(path=os.path.join(ROOT, "kaiseki", "kiroku.adoc")):
 def main():
     if os.path.isdir(OUT):
         shutil.rmtree(OUT)
-    days = load_news()
     top = read(os.path.join(HERE, "index.html"))
-    if days:
-        top = re.sub(r"<!-- news -->.*?<!-- /news -->", lambda m: f"<!-- news -->{latest_news(days)}<!-- /news -->", top, flags=re.S)
-    else:  # no news yet: no empty section on the top page
-        top = re.sub(r"\s*<!-- news-section -->.*?<!-- /news-section -->", "", top, flags=re.S)
     top = re.sub(r"<footer>.*?</footer>", lambda m: FOOTER, top, count=1, flags=re.S)  # one footer for all the pages
     skills = load_skills()
     shoukai = load_shoukai()
@@ -1067,8 +920,6 @@ def main():
 <div class="prose">{markdown(kangaekata)}</div>
 {annai_html("/kangaekata.html")}
 </article>""", "AI 時代に、AI を使い込んだ経験をどう活かすか"))
-    for path, text in news_pages(days).items():
-        write(os.path.join(OUT, path), text)
     articles = load_kiji()
     for path, text in kiji_pages(articles).items():
         write(os.path.join(OUT, path), text)
@@ -1109,9 +960,9 @@ def main():
     write(os.path.join(OUT, "kaiseki", "index.html"), page("読まれ方の記録", KAISEKI_PAGE, "aiai のサイトが記録する物と送り先"))
     write(os.path.join(OUT, "kaiseki", "kiroku.html"), page("直し方の記録", kiroku_page(), "読まれ方の記録から、aiai のサイトをどう直したか"))
     write(os.path.join(OUT, "sagasu.json"), json.dumps(search_index(
-        skills, kangaekata, days, articles,
+        skills, kangaekata, articles,
         [("/tsukaikata.html", "使い方", usage_sections(read(MANUAL)))] + [(f"/shoukai/{n}.html", t, s) for n, t, s in shoukai]), ensure_ascii=False))
-    print(f"{OUT} に、スキル {len(skills)}、ニュース {len(days)} 日分のページを作りました")
+    print(f"{OUT} に、スキル {len(skills)} のページを作りました")
 
 
 if __name__ == "__main__":

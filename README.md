@@ -2,7 +2,7 @@
 
 AI 時代の AI 活用法
 
-ふだん使っている AI に手引き(`SKILL.md`)を読ませて、AI を次の 6 つに使います。どれも、個人が
+ふだん使っている AI に手引き(`SKILL.md`)を読ませて、AI を次の 5 つに使います。どれも、個人が
 自分の AI と一緒に、自分でできるようにする物です。作っていく中で、自分の長所も分かっていきます。
 
 | 使い方 | 手引き |
@@ -12,7 +12,6 @@ AI 時代の AI 活用法
 | 写真や映像を、現場の判断に使う | [genba](genba/) |
 | 解析の仕組みを、広告ではなく改善に使う | [kaiseki](kaiseki/) |
 | 自分のサーバーを、AI と一緒に守る | [kanri](kanri/) |
-| 毎日のニュースを、自分の AI に集めさせる | [news](news/) |
 
 ほかに、転職や起業、AI の時代に何を学ぶかを考える手引きと、履歴書、開業の届出、就農の計画、
 自然農法の経営計画のように、決まった形の書類を AI と一緒に作る物があります。
@@ -33,9 +32,7 @@ AI 時代の AI 活用法
 無くても、文書と表計算の OSS の [officework](https://github.com/aiseed-dev/officework) で開いて直せます。
 
 主役は、本人がふだん使っている AI です。本人は、その AI にスキルを読ませ、対話しながら
-作ります。aiai は、そのやり方と、確かめられた知識を置きます。1 つの AI だけに頼らないように、
-ほかの会社の AI のモデルに見てもらうセカンドオピニオン([soudan](soudan/))も、研究として、
-募集に応じた人に使ってもらう形で用意しています。
+作ります。aiai は、そのやり方と、確かめられた知識を置きます。
 
 使い方は、[使い方の手引き](TSUKAIKATA.md)にまとめています。
 
@@ -191,7 +188,7 @@ LWN.net「Supporting kernel development with large language models」(2025-06-26
 - `.env` のファイルと、compose や設定に直に書いたパスワードや秘密の値(`GOOGLE_CLIENT_SECRET`、
   `TURNSTILE_SECRET`、`JWT_SECRET` など)
 - SSH の秘密鍵(`id_ed25519` など)と、TLS の秘密鍵(`.pem`、`.key`)
-- お客さんの識別情報が入るデータベースのファイル(`moushikomi.db`、`soudan.db` など)
+- お客さんの識別情報が入るデータベースのファイル(`moushikomi.db` など)
 
 秘密の値は、環境の変数か、サーバーにだけ置く `.env` で渡します。リポジトリには `.env.example`
 (値は `変えてください`)だけを入れます。GitHub には、対応している秘密の値を push の前に止める
@@ -228,10 +225,8 @@ GitHub の画面では表になります。表計算やワープロのソフト�
 | [kaiseki](kaiseki/) | 読まれ方の記録で、サイトを直す。読む人がどこで読み、何を探しているかを自分のサーバーに記録し(Cookie を置かない)、毎日まとめ、AI がページを直し、足りないページを書く |
 | [kanri](kanri/) | 自分のシステムを、自分で管理する。権限の大きい ID を誰が持ち、どう守るかを確かめ、毎日のログを数えて AI に読ませる(`tools/kougeki.py`) |
 | [kiji](kiji/) | 記事。サイトの `/kiji/` に出る |
-| [news](news/) | aiai ニュース。空き家、民泊、クライミングジムなどに共通する、VLM(画像を読む AI)と、VLM をこれから使える建物の機器と鳥獣対策のニュースを毎日まとめる |
-| [soudan](soudan/) | セカンドオピニオン(研究として、募集に応じた人だけが使う)。自分の AI と作った転職の考え、何を学ぶかの考え、履歴書、起業の企画書を、ほかの会社の AI のモデルに見てもらい、相談と出来事を記録する(試作) |
 | [office](office/) | officework の簡易版。書類を書いて直すための、リボンの設定ファイルと Python のボタンだけ |
-| [site](site/) | aiai のサイトとアプリ。トップページ、手引き、使い方のような読むページは HTML と CSS(`make_site.py` が作る)、`/app/` は Flet の画面(手引き、作る、使い方、考え方、お知らせ、相談)。同じ画面を `flet build` でアプリにできる形にしている |
+| [site](site/) | aiai のサイトとアプリ。トップページ、手引き、使い方のような読むページは HTML と CSS(`make_site.py` が作る)、`/app/` は Flet の画面(手引き、作る、使い方、考え方)。同じ画面を `flet build` でアプリにできる形にしている |
 | [tameshi](tameshi/) | サイトで aiai を Gemini で試す仕組み。アプリの「作る」のタブが使う道(`server.py`)と、段を分けて進める仕事(`kaihatsu.py`。今あるアプリを探す、課題を集める、設計書とマニュアルを作る、テストの手順を作る)。設計書と利用者マニュアル(PDF もある)は `docs/` |
 | [shoukai](shoukai/) | 一緒に使う物(aiai tools、officework、個人開発気象統計)の紹介。サイトの `/shoukai/` に出る |
 | [hackathon](hackathon/) | 第 5 回 Agentic AI Hackathon の提出の下書き(`teishutsu.md`)、構成図(`kousei.svg`)、「作る」の見本の資料(`mihon/`) |
@@ -245,7 +240,6 @@ GitHub の画面では表になります。表計算やワープロのソフト�
 |---|---|
 | `tools/todoke.py`、`tools/kakunin.py`、`nougyou/keikaku/keikaku.py`、`website/sample/build.py` | Python 3 だけ(Python 3.9 で確かめました) |
 | `moushikomi/` | Python 3 と、conda-forge の `fastapi`、`uvicorn`、`pyjwt`、`cryptography`、`flet`、`python-multipart`、`websockets`。Web の画面には pip の `flet-web`(Python 3.14 で確かめました) |
-| `soudan/` | `moushikomi/` と同じ部品(画面の `flet` と `flet-web` を除く)。本物のモデルを使うときは、各社の公式の SDK(Anthropic なら `anthropic`) |
 | `site/` | `moushikomi/` と同じ部品(`fastapi`、`uvicorn`、`flet`、`flet-web`、`websockets`)。先に `python site/make_assets.py` でスキルをアプリの中に写す |
 | `website/` の公開とお問い合わせ | Cloudflare のアカウント(無料のプランで使えます) |
 | 様式を埋めて PDF にする、`tools/houkoku.py`、`office/` | [officework](https://github.com/aiseed-dev/officework)。印とデータの書き方は、officework の [様式の手引き](https://github.com/aiseed-dev/officework/blob/main/docs/ja/forms-manual.adoc)にあります |
@@ -258,17 +252,15 @@ officework の Issues に報告します。
 
 - 動かして確かめた物: `tools/todoke.py`、`tools/kakunin.py`、`nougyou/keikaku/keikaku.py`、
   `website/sample/build.py`、`moushikomi/`(偽の Apple と Google を相手にしたテストと、Web の画面を
-  押して確かめること)、`soudan/`(偽の Apple と Google、偽のモデルを相手にしたテスト)、
-  `site/`(トップページとアプリの画面を、ブラウザーで押して確かめること。セカンドオピニオンの
-  タブは、偽の Apple と Google、偽のモデルで)、`site/` と `tameshi/` を Compute Engine の VM で
+  押して確かめること)、
+  `site/`(トップページとアプリの画面を、ブラウザーで押して確かめること)、`site/` と `tameshi/` を Compute Engine の VM で
   https://aiai.aiseed.dev/ として動かすこと(本番と同じ写しで、テストアカウントと本物の Gemini を使い、
   「今あるアプリを探す」から「課題を集める」へ進むまでを確かめました)
-- 試験: `site/`、`tameshi/`、`moushikomi/`、`soudan/`、`kaiseki/`、`tools/` の `test_*.py` が、すべて通ることを
+- 試験: `site/`、`tameshi/`、`moushikomi/`、`kaiseki/`、`tools/` の `test_*.py` が、すべて通ることを
   確かめました(2026-10-14)
 - まだ確かめていない物:
   - Cloudflare Pages での公開と、お問い合わせの関数
   - `moushikomi/` を本物の Apple と Google で使うこと。iPhone と Android のアプリへの書き出し
-  - `soudan/` を本物のモデルにつなぐこと
   - アプリへの書き出し(`flet build`)
   - `office/` の Linux と Windows での動き
   - `tenshoku/`、`kigyou/`、`gakusei/`、`genba/` のスキルを、実際に人と AI で通して使うこと
@@ -285,5 +277,5 @@ officework の Issues に報告します。
 役所の様式や書き方を元にした物は、それぞれのフォルダーの README に出典を書いています。
 
 AGPL では、コードを変えて、ネットワークを通して人に使ってもらうとき(申し込みのサーバー、
-セカンドオピニオンのサーバー、お問い合わせの関数など)は、使う人に、変えたコードを渡せるようにする必要があります。
+お問い合わせの関数など)は、使う人に、変えたコードを渡せるようにする必要があります。
 このリポジトリは、国や役所が作った物ではありません。

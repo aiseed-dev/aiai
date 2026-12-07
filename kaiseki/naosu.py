@@ -24,8 +24,14 @@ import zoneinfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path.insert(0, os.path.join(ROOT, "news"))
-from tsukuru import CLIS, MODEL_FLAG  # noqa: E402  (the same way of running each CLI)
+# How each CLI runs once, without asking. {prompt} is the request.
+CLIS = {
+    "claude": ["claude", "-p", "{prompt}", "--permission-mode", "acceptEdits",
+               "--allowedTools", "WebSearch", "WebFetch", "Read", "Write", "Edit", "Glob", "Grep"],
+    "gemini": ["gemini", "-p", "{prompt}", "--approval-mode", "auto_edit"],
+    "codex": ["codex", "exec", "--search", "--sandbox", "workspace-write", "{prompt}"],
+}
+MODEL_FLAG = {"claude": "--model", "gemini": "--model", "codex": "--model"}
 
 TZ = zoneinfo.ZoneInfo("Asia/Tokyo")
 RECORDS = os.path.join(os.path.expanduser("~"), "aiai-server", "kaiseki")
@@ -34,7 +40,6 @@ LOG = os.path.join(HERE, "kiroku.adoc")
 SOURCES = """- / : site/index.html(手で書いた HTML。帯や段の文を直す)
 - /kangaekata.html : site/app/assets/kangaekata.md(節は「## 見出し {#id}」、図は {{fig:名前}} で site/figures/名前.svg)
 - /skills/名前.html : 名前/SKILL.md(人が見るのは、説明、「手順」の各段の最初の文、「項目」の名前。全文は畳んである)
-- /news/ : news/*.adoc(ニュースは直さない)
 - /sagasu.html、/kaiseki/、404 : site/make_site.py の中の文
 - 新しい手引き: 新しいフォルダーの SKILL.md(ほかの SKILL.md と同じ形)
 - 新しい考え方の節: kangaekata.md に「## 見出し {#id}」で足す"""

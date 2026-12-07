@@ -1,18 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Serves the aiai site: the pages built into public/ by make_site.py (the
-top page, the skills, the thinking, the news) at /, each skill's ZIP at
+top page, the skills, the thinking) at /, each skill's ZIP at
 /skills/<name>.zip, the site search's AI at /api/sagasu (AIAI_SAGASU=1),
 trying aiai with Gemini after signing in at /tameshi (AIAI_TAMESHI=1,
-tameshi/server.py), the Flet app (app/main.py) at /app/, and, when
-SOUDAN_MODELS is set, the second-opinion server (soudan/server.py) at /soudan/.
+tameshi/server.py) and the Flet app (app/main.py) at /app/.
 
     python site/make_assets.py
     python site/make_site.py
     python site/server.py [--host 127.0.0.1] [--port 8020]
-
-For the second opinion, set its settings as in soudan/README.md, with
-BASE_URL ending in /soudan, and AIAI_SOUDAN, AIAI_SOUDAN_API and AIAI_RETURN
-as in app/soudan_view.py. site/try.py runs it all with fake sign-in and models.
 """
 import importlib.util
 import io
@@ -128,14 +123,6 @@ def load_tameshi():
     return mod.create_app(dict(os.environ) | {"BASE_URL": site + "/tameshi", "RETURN_URLS": site + "/app/tameshi", "DB": db})
 
 
-def load_soudan():
-    """soudan/server.py, under its own name (this file is server.py too)."""
-    spec = importlib.util.spec_from_file_location("soudan_server", os.path.join(HERE, "..", "soudan", "server.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 # What every answer says to the browser for safety. No Content-Security-Policy: Flet's page cannot carry one.
 SECURITY_HEADERS = [(b"strict-transport-security", b"max-age=31536000"),
                     (b"x-content-type-options", b"nosniff"),
@@ -145,8 +132,8 @@ SECURITY_HEADERS = [(b"strict-transport-security", b"max-age=31536000"),
 
 
 class SecurityHeaders:
-    """ASGI middleware: puts SECURITY_HEADERS on every HTTP answer, whichever app (the pages, the app, tameshi,
-    soudan) gives it; a header an answer has already is replaced, not repeated."""
+    """ASGI middleware: puts SECURITY_HEADERS on every HTTP answer, whichever app (the pages, the app, tameshi)
+    gives it; a header an answer has already is replaced, not repeated."""
 
     def __init__(self, app):
         self.app = app
@@ -183,7 +170,7 @@ def brand_index(assets):
         f.write(text)
 
 
-def create_app(soudan=None, tameshi=None):
+def create_app(tameshi=None):
     import flet as ft
 
     sys.path.insert(0, os.path.join(HERE, "app"))
@@ -210,8 +197,6 @@ def create_app(soudan=None, tameshi=None):
     def search(body: dict = Body(default={})):  # a plain def: FastAPI runs it in a thread
         return {"hits": sagasu.pick(body.get("q", ""))}
 
-    if soudan is not None:
-        app.mount("/soudan", soudan)
     if tameshi is not None:
         app.mount("/tameshi", tameshi)
     assets = os.path.join(HERE, "app", "assets")
@@ -240,6 +225,5 @@ if __name__ == "__main__":
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8020)
     a = ap.parse_args()
-    soudan = load_soudan().create_app() if os.environ.get("SOUDAN_MODELS") else None
     tameshi = load_tameshi() if os.environ.get("AIAI_TAMESHI") == "1" else None
-    uvicorn.run(create_app(soudan, tameshi), host=a.host, port=a.port, server_header=False)  # no "server: uvicorn"
+    uvicorn.run(create_app(tameshi), host=a.host, port=a.port, server_header=False)  # no "server: uvicorn"
