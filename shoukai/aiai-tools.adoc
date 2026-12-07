@@ -44,7 +44,7 @@ aiai tools のスキルを読めば、会社で何をしているか、何を守
 
 |0 |`server` |サーバー、Docker、Caddy、DNS、バックアップ(すべての土台)
 |1 |`dodai` |データの置き場(SQLite、PostgreSQL と pgvector、DuckDB、Polars)
-|2 |`ninshou` |認証(PocketBase。社員は Apple ID か Google ID でサインインする)
+|2 |`ninshou` |認証(社員の ID は OpenLDAP、Web のサインインは LemonLDAP::NG。OpenID Connect とパスキー)
 |3 |`code` |コードの置き場(Forgejo)
 |4 |`bunsho` |文書(OnlyOffice Docs)
 |5 |`mail` |メール(Stalwart)
