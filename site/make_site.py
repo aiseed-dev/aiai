@@ -1043,7 +1043,8 @@ def main():
     write(os.path.join(OUT, "index.html"), top.replace("</body>", COPY_SCRIPT + "\n" + KAISEKI_TAGS + "\n</body>"))
     shutil.copyfile(os.path.join(HERE, "top.css"), os.path.join(OUT, "top.css"))
     for src, name in ((os.path.join(ROOT, "kaiseki", "kaiseki.js"), "kaiseki.js"),
-                      (os.path.join(HERE, "kaiseki-aiai.js"), "kaiseki-aiai.js"), (os.path.join(HERE, "sagasu.js"), "sagasu.js")):
+                      (os.path.join(HERE, "kaiseki-aiai.js"), "kaiseki-aiai.js"), (os.path.join(HERE, "sagasu.js"), "sagasu.js"),
+                      (os.path.join(HERE, "seed.jpg"), "seed.jpg")):
         shutil.copyfile(src, os.path.join(OUT, name))
     for name, s in skills.items():
         write(os.path.join(OUT, "skills", f"{name}.html"), skill_page(name, *s))

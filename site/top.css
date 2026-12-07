@@ -949,3 +949,16 @@ sup { line-height: 0; }
 .dan-list li { margin: 6px 0; }
 .dan-nav { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 0.95rem; }
 .dan-nav a { text-decoration: none; }
+
+/* The top page's box that leads to seed: the words on the left, a picture of the app on the right */
+.seed { padding: 8px 0 16px; }
+.seed-box { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 32px; align-items: center; max-width: 820px; margin: 0 auto;
+  padding: 24px 28px; border: 1.5px solid var(--accent); border-radius: 16px; background: var(--accent-soft); }
+.seed-text h2 { margin: 0 0 10px; }
+.seed-text p { margin: 0 0 10px; line-height: 1.8; }
+.seed-text .actions { margin-top: 16px; }
+.seed-pic { width: 100%; height: auto; border-radius: 14px; box-shadow: var(--shadow); }
+@media (max-width: 600px) {
+  .seed-box { grid-template-columns: 1fr; padding: 18px; }
+  .seed-pic { width: 160px; justify-self: center; }
+}
