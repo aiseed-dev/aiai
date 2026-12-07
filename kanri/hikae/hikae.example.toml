@@ -2,7 +2,9 @@
 # 写す場所は、ここに書きません。データを持つ担当が、各機械の宣言のファイルに書きます(README.md)。
 
 dest = "/srv/hikae"                       # 写し先(この機械の盤)
-keep_days = 60                            # 取っておく日数。欠けのあった日の後は消しません
+daily_days = 14                           # 2 週間は毎日、
+weekly_days = 60                          # 2 か月までは週に 1 つ、
+monthly_days = 400                        # その後は月に 1 つを取っておく。欠けのあった夜の後は消しません
 min_free_pct = 10                         # 空きがこれより少ないと、写しません
 ssh_key = "/root/.ssh/hikae"              # 取りに行く鍵
 known_hosts = "/etc/hikae/known_hosts"    # 各機械の機械の鍵(違う機械に繋がないため)

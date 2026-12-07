@@ -10,9 +10,13 @@ A backup is there to put things back when the original is gone:
   scratch folder and compares it with the machine it came from.
 - It is not lost with the original: the backup machine logs in to each
   machine with a key tied to `rrsync -ro /` (read only), so a machine that
-  is broken into cannot reach or delete the backups.
-- It goes back in time: one folder a day; a file unchanged since an
-  earlier day is a hard link to it.
+  is broken into cannot reach or delete the backups; `utsusu` copies the
+  days to a disk kept in another place.
+- It goes back in time: one folder a day, every day for two weeks, one a
+  week up to two months, one a month after that. On btrfs each day is a
+  read-only snapshot of one tree written in place, so a large file that
+  changes a little shares the rest; elsewhere an unchanged file is a hard
+  link to the day before.
 - It runs unwatched and tells when it stops: each run writes a status file
   and can send it to report_url (tools/hikae_uketoru.py receives it); on a
   failure notify_command runs; `miru --max-age-hours` notices a silent stop.
@@ -33,6 +37,7 @@ A backup is there to put things back when the original is gone:
     python3 hikae.py kurabe [--day D] [--machine M] [--path P]   # put a day back into a scratch folder and compare it with the machines
     python3 hikae.py modosu --machine M --path P --to DIR [--day D]   # put a place back into a folder
     python3 hikae.py miru [--dir DIR] [--max-age-hours 26] [--notify]  # the last results
+    python3 hikae.py utsusu --to DIR    # copy the days to a disk kept in another place
     python3 hikae.py kagi --from ADDR   # the line for root's authorized_keys on each machine
 """
 import argparse
@@ -57,12 +62,16 @@ DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 DEFAULTS = {
     "dest": "/srv/hikae",
-    "keep_days": 60,
+    "daily_days": 14,      # every day for two weeks,
+    "weekly_days": 60,     # then one a week up to two months,
+    "monthly_days": 400,   # then one a month
     "min_free_pct": 10,
     "ssh_key": "/root/.ssh/hikae",
     "known_hosts": "/etc/hikae/known_hosts",
     "status_dir": "/var/lib/hikae",
     "link_days": 3,
+    "layout": "auto",      # "btrfs" (snapshots), "hardlink", or "auto" (btrfs when dest is on btrfs)
+    "btrfs": "btrfs",
     "report_url": "",
     "report_token_file": "",
     "notify_command": [],
@@ -188,9 +197,10 @@ def is_sqlite(p):
         return False
 
 
-def check_copy(target, base):
+def check_copy(target, base, before):
     """Returns (problem, notes). Empty copies and broken SQLite files are problems.
-    base is the machine's folder in the day, so paths are shown as on the machine."""
+    base is the machine's folder in the day, so paths are shown as on the machine;
+    before is the same folder in the last day, where unchanged files were checked."""
     if not os.path.lexists(target):
         return "写した物がありません", []
     if os.path.isdir(target) and not os.path.islink(target):
@@ -207,8 +217,8 @@ def check_copy(target, base):
         wal = p + "-wal"
         if os.path.exists(wal) and os.path.getsize(wal) > 0:
             notes.append(f"{shown}: 書かれている途中の写しかもしれません(-wal がある)。持つ側で .backup を取った写しを宣言します")
-        if os.lstat(p).st_nlink > 1:
-            continue  # unchanged since an earlier day, where it was checked
+        if before and same_stat(p, os.path.join(before, os.path.relpath(p, base))):
+            continue  # unchanged since the last day, where it was checked
         try:
             con = sqlite3.connect(f"file:{p}?mode=ro&immutable=1", uri=True)
             ok = con.execute("PRAGMA quick_check").fetchone()[0]
@@ -261,8 +271,16 @@ def toru(cfg, today=None):
     if free_pct(dest) < cfg["min_free_pct"]:
         record["problems"].append(f"写し先の空きが {free_pct(dest)}% しかありません")
         return finish(cfg, record, None)
-    work = prepare_work(dest, today)
-    earlier = [d for d in reversed(days_in(dest)) if d != today][: cfg["link_days"]]
+    snap = uses_btrfs(cfg)
+    last = days_in(dest)[-1] if days_in(dest) else None
+    if snap:  # one live tree, written in place; each night becomes a read-only snapshot
+        work = os.path.join(dest, ".ima")
+        if not os.path.isdir(work):
+            subprocess.run([cfg["btrfs"], "subvolume", "create", work], check=True, stdout=subprocess.DEVNULL)
+        earlier, extra = [], ["--inplace", "--no-whole-file"]
+    else:  # a new tree each night; unchanged files are hard links to the earlier days
+        work = prepare_work(dest, today)
+        earlier, extra = [d for d in reversed(days_in(dest)) if d != today][: cfg["link_days"]], []
     for m in cfg.get("machine", []):
         mrec = {"name": m["name"], "declarations": [], "items": []}
         record["machines"].append(mrec)
@@ -291,28 +309,33 @@ def toru(cfg, today=None):
             os.makedirs(into, exist_ok=True)
             link = [os.path.join(dest, d, m["name"], parent.lstrip("/")) for d in earlier]
             link = [p for p in link if os.path.isdir(p)]
-            rc, tail, _ = rsync(cfg, ["-aHAX", "--numeric-ids", "--delete"] + [f"--link-dest={p}" for p in link]
+            rc, tail, _ = rsync(cfg, ["-aHAX", "--numeric-ids", "--delete"] + extra + [f"--link-dest={p}" for p in link]
                                 + excludes(it) + [remote(m, it["path"]), into.rstrip("/") + "/"])
             problem = ""
             if rc not in (0, VANISHED):
                 problem = f"rsync {rc}: {tail}"
             else:
-                problem, notes = check_copy(os.path.join(into, os.path.basename(it["path"])), base)
+                problem, notes = check_copy(os.path.join(into, os.path.basename(it["path"])), base,
+                                            os.path.join(dest, last, m["name"]) if last else None)
                 record["notes"] += [f"{m['name']}: {n}" for n in notes]
             if problem:
                 irec["result"] = problem
                 record["problems"].append(f"{m['name']}:{it['path']}({it['owner']}): {problem}")
-    write_sums(work, os.path.join(dest, earlier[0]) if earlier else None)
+    write_sums(work, os.path.join(dest, last) if last else None)
     record["finished"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     record["ok"] = not record["problems"]
     with open(os.path.join(work, "kiroku.json"), "w", encoding="utf-8") as f:
         json.dump(record, f, ensure_ascii=False, indent=1)
     final = os.path.join(dest, today)
     if os.path.exists(final):
-        shutil.rmtree(final)
-    os.rename(work, final)
+        remove_day(cfg, final, snap)
+    if snap:
+        subprocess.run([cfg["btrfs"], "subvolume", "snapshot", "-r", work, final], check=True, stdout=subprocess.DEVNULL)
+    else:
+        os.rename(work, final)
     if record["ok"]:
-        prune(dest, cfg["keep_days"], today)
+        for d in sorted(set(days_in(dest)) - days_to_keep(days_in(dest), today, cfg)):
+            remove_day(cfg, os.path.join(dest, d), snap)
     return finish(cfg, record, dest)
 
 
@@ -322,16 +345,18 @@ def sums_line(digest, rel):
     return f"{digest}  {rel}\n"
 
 
-def same_file(a, b):
+def same_stat(a, b):
+    """The test rsync itself uses: the same size and modification time."""
     try:
-        return os.path.samefile(a, b)
+        x, y = os.lstat(a), os.lstat(b)
     except OSError:
         return False
+    return x.st_size == y.st_size and x.st_mtime_ns == y.st_mtime_ns
 
 
 def write_sums(day, before):
     """SHA256SUMS for every file of the day, so `sha256sum -c SHA256SUMS` checks it
-    without this program. A file hard-linked to the day before takes its sum from there."""
+    without this program. A file unchanged since the day before takes its sum from there."""
     known = {}
     if before and os.path.exists(os.path.join(before, "SHA256SUMS")):
         with open(os.path.join(before, "SHA256SUMS"), encoding="utf-8", errors="surrogateescape") as f:
@@ -348,7 +373,7 @@ def write_sums(day, before):
                 if d == day and name in ("SHA256SUMS.tmp", "SHA256SUMS", "kiroku.json") or os.path.islink(p):
                     continue
                 digest = known.get(rel)
-                if digest is None or not same_file(p, os.path.join(before, rel)):
+                if digest is None or not same_stat(p, os.path.join(before, rel)):
                     h = hashlib.sha256()
                     with open(p, "rb") as f:
                         for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -358,12 +383,35 @@ def write_sums(day, before):
     os.replace(os.path.join(day, "SHA256SUMS.tmp"), os.path.join(day, "SHA256SUMS"))
 
 
-def prune(dest, keep_days, today):
-    """Only after a good day, and never the newest day."""
-    limit = datetime.date.fromisoformat(today) - datetime.timedelta(days=keep_days)
-    for d in days_in(dest)[:-1]:
-        if datetime.date.fromisoformat(d) < limit:
-            shutil.rmtree(os.path.join(dest, d))
+def uses_btrfs(cfg):
+    if cfg["layout"] != "auto":
+        return cfg["layout"] == "btrfs"
+    r = subprocess.run(["stat", "-f", "-c", "%T", cfg["dest"]], stdout=subprocess.PIPE, text=True)
+    return r.stdout.strip() == "btrfs"
+
+
+def days_to_keep(days, today, cfg):
+    """Every day for daily_days, the newest of each week up to weekly_days, the newest of
+    each month up to monthly_days; and always the newest day. Run only after a good night."""
+    t = datetime.date.fromisoformat(today)
+    keep, weeks, months = set(days[-1:]), {}, {}
+    for d in days:
+        day = datetime.date.fromisoformat(d)
+        age = (t - day).days
+        if age < cfg["daily_days"]:
+            keep.add(d)
+        elif age < cfg["weekly_days"]:
+            weeks[day.isocalendar()[:2]] = d
+        elif age < cfg["monthly_days"]:
+            months[(day.year, day.month)] = d
+    return keep | set(weeks.values()) | set(months.values())
+
+
+def remove_day(cfg, path, snap):
+    if snap:
+        subprocess.run([cfg["btrfs"], "subvolume", "delete", path], check=True, stdout=subprocess.DEVNULL)
+    else:
+        shutil.rmtree(path)
 
 
 def finish(cfg, record, dest):
@@ -537,6 +585,37 @@ def compare(cfg, machine, item, restored_parent, since):
     return "ok", notes, []
 
 
+# ---------- the copy kept in another place ----------
+
+def utsusu(cfg, to):
+    """Copies the days to a disk that is kept elsewhere (fire, theft), keeping the
+    sharing between days: btrfs send/receive of the snapshots, or rsync -H of the tree.
+    The same days are kept there as here."""
+    dest, days = cfg["dest"], days_in(cfg["dest"])
+    os.makedirs(to, exist_ok=True)
+    snap = uses_btrfs(cfg)
+    if snap:
+        have, parent = set(days_in(to)), None
+        for d in days:
+            if d not in have:
+                send = subprocess.Popen([cfg["btrfs"], "send", "-q"] + (["-p", os.path.join(dest, parent)] if parent else [])
+                                        + [os.path.join(dest, d)], stdout=subprocess.PIPE)
+                got = subprocess.run([cfg["btrfs"], "receive", to], stdin=send.stdout, stdout=subprocess.DEVNULL)
+                send.stdout.close()
+                if send.wait() or got.returncode:
+                    return 1, f"{d} を写せませんでした(btrfs send/receive)"
+            parent = d
+    else:
+        r = subprocess.run(["rsync", "-aHAX", "--numeric-ids", "--delete", "--exclude=/.*", dest.rstrip("/") + "/",
+                            to.rstrip("/") + "/"], stderr=subprocess.PIPE, text=True, errors="replace")
+        if r.returncode:
+            return 1, r.stderr.strip()
+    there = days_in(to)
+    for d in sorted(set(there) - days_to_keep(there, there[-1], cfg)) if there else []:
+        remove_day(cfg, os.path.join(to, d), snap)
+    return 0, f"{len(days_in(to))} 日分を {to} に写しました(最後の日 {days_in(to)[-1] if days_in(to) else 'なし'})"
+
+
 # ---------- trying it, before anything is narrowed ----------
 
 def tameshi(cfg):
@@ -665,6 +744,8 @@ def main():
     m.add_argument("--max-age-hours", type=float, default=0, help="控えの結果がこれより古いと、止まっていると見る")
     m.add_argument("--kurabe-max-age-days", type=float, default=0, help="戻して比べた結果がこれより古いと、止まっていると見る")
     m.add_argument("--notify", action="store_true", help="NG か古いときに notify_command を動かす")
+    o = sub.add_parser("utsusu", help="別の所に置く盤に、日々を写す")
+    o.add_argument("--to", required=True, help="その盤の上のフォルダー")
     g = sub.add_parser("kagi", help="各機械の authorized_keys に置く 1 行")
     g.add_argument("--from", dest="src", required=True, help="この控えの機械の番地")
     a = ap.parse_args()
@@ -682,6 +763,10 @@ def main():
         return rc
     if a.cmd == "miru":
         return miru(cfg, a.dir or cfg["status_dir"], a.max_age_hours, a.kurabe_max_age_days, a.notify)
+    if a.cmd == "utsusu":
+        rc, text = utsusu(cfg, a.to)
+        print(text)
+        return rc
     if a.cmd == "kagi":
         return kagi(cfg, a.src)
 
