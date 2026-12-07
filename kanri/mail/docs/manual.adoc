@@ -203,8 +203,19 @@ sudo sh -c 'umask 077; wg genkey > /etc/wireguard/deb2.key; wg pubkey < /etc/wir
 sudo cat /etc/wireguard/deb2.pub
 ----
 
-`/etc/wireguard/wg0.conf` を、設計書の「設定」の 4 の形で作ります(`sudo chmod 600`)。`PrivateKey` は `deb2.key` の
-中身です。`[Peer]` は、8.3 で手元の機械の公開鍵ができてから足します。
+`/etc/wireguard/wg0.conf` を、設計書の「設定」の 4 の形で作ります。秘密鍵は写さず、`PostUp` で `deb2.key` から
+読ませます。`[Peer]` は、8.3 で手元の機械の公開鍵ができてから足します。
+
+[source,bash]
+----
+sudo tee /etc/wireguard/wg0.conf >/dev/null <<'EOF'
+[Interface]
+Address = 10.77.0.1/24
+ListenPort = 51820
+PostUp = wg set %i private-key /etc/wireguard/deb2.key
+EOF
+sudo chmod 600 /etc/wireguard/wg0.conf
+----
 
 `/etc/unbound/unbound.conf.d/wg0.conf` を作ります。WireGuard の中から `mail.aiseed.dev` を聞かれたら `10.77.0.1` を返し、
 ほかの名前は外に聞きに行きます。

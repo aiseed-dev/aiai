@@ -201,7 +201,7 @@ Worker が例外を投げると、Cloudflare は送る側に一時の断り(4xx)
 [Interface]
 Address = 10.77.0.1/24
 ListenPort = 51820
-PrivateKey = <deb2 の秘密鍵>
+PostUp = wg set %i private-key /etc/wireguard/deb2.key
 
 [Peer]  # スマートフォン
 PublicKey = <スマートフォンの公開鍵>
@@ -211,6 +211,8 @@ AllowedIPs = 10.77.0.11/32
 PublicKey = <Mac の公開鍵>
 AllowedIPs = 10.77.0.12/32
 ----
+
+秘密鍵は、この設定に写さず、`PostUp` で `deb2.key` から読ませます(wg-quick(8) にある形)。
 
 スマートフォンと Mac の側は、`Endpoint = <家の固定の番地>:51820`、`AllowedIPs = 10.77.0.1/32` にします。deb2 だけに
 届き、ほかの通信は WireGuard に入れません。deb2 は、相手どうしをつなぎません(`ip_forward` を入れない)。スマートフォン
