@@ -193,13 +193,6 @@ Dovecot と Postfix に、管理の画面はありません。
 Worker が例外を投げると、Cloudflare は送る側に一時の断り(4xx)を返し、`setReject` を呼ぶと、永久の断り(5xx)を
 返します。
 
-家の外では、deb2 に届いたメールの写しを、ほかのメールのサービス(Google など)に転送して読みます(2026-12-07 に
-決めました)。Worker の 3 つ目の変数 `FORWARD_TO` に、aiseed.dev のアドレスと転送先の組を JSON で書きます
-(例: `{"taro@aiseed.dev": "taro@example.com"}`)。転送先は、Email Routing の「宛先アドレス」で先に確かめます
-(Cloudflare「Workers API」https://developers.cloudflare.com/email-service/api/route-emails/email-handler/ 、
-2026-12-07 に確かめた)。転送は、deb2 に渡せた後だけにします。転送に失敗しても、送る側に送り直させません(deb2 に
-在るので)。転送先は、このリポジトリに書きません。
-
 === 4. WireGuard(deb2)
 
 `/etc/wireguard/wg0.conf`
