@@ -48,9 +48,8 @@ sudo mkdir /srv/hikae/rsnapshot
 ### 2. rsnapshot と設定を置く
 
 ```bash
-sudo apt install rsnapshot
+sudo apt install rsnapshot git
 sudo cp kanri/hikae/rsnapshot.conf /etc/rsnapshot.conf      # 番地と写す物を直す。項目の間はタブ
-sudo install -m 755 kanri/hikae/kurabe.py /usr/local/sbin/hikae-kurabe
 sudo ssh-keygen -t ecdsa -b 384 -N '' -C hikae -f /root/.ssh/hikae
 ```
 
@@ -82,37 +81,57 @@ ssh-keyscan -t ed25519 192.0.2.3 | ssh-keygen -lf -
 ssh-keyscan -t ed25519 192.0.2.3 | sudo tee -a /root/.ssh/known_hosts
 ```
 
-### 5. 試す
+### 5. 開発の機械から、すぐ入れられるようにする
+
+プログラムは開発の機械(`192.0.2.5`)で直してコミットし、そこから 1 行で控えの機械に入れます。控えの機械の
+`ireru`(`tools/ireru.py`)が、3 の読むだけの鍵で開発の機械の `.git` を取ってきて、`ireru.txt` に書いた
+ファイルを、コミットした中身で置きます。開発の機械が送れるのは「今入れて」と「様子を見せて」だけで、ファイルは
+送れません。入れるたびに、6 の命令で人に知らせが届きます。
+
+開発の機械で、入れるための鍵を作ります。
 
 ```bash
-sudo rsnapshot configtest
-sudo rsnapshot -t daily
-sudo rsnapshot daily
-sudo python3 /usr/local/sbin/hikae-kurabe
+ssh-keygen -t ed25519 -N '' -C ireru -f ~/.ssh/ireru
 ```
 
-`configtest` は設定の誤り(タブでなく空白、など)を、`-t` は動かす命令を出すだけで、何も写しません。3 行目で
-`/srv/hikae/rsnapshot/daily.0/<機械>/` の下に写り、4 行目で元と比べます。
+控えの機械で、設定を書き、`ireru` を一度だけ手で写します。2 回目からは `ireru` が自分も新しくします。
+
+```bash
+printf 'moto = root@192.0.2.5:/home/dev/dev/aiai/.git/\nkagi = /root/.ssh/hikae\neda = main\nshirase = /usr/local/sbin/hikae-shirase\n' | sudo tee /etc/ireru.conf
+sudo rsync -e 'ssh -i /root/.ssh/hikae' root@192.0.2.5:/home/dev/dev/aiai/tools/ireru.py /usr/local/sbin/ireru
+sudo chmod 755 /usr/local/sbin/ireru
+```
+
+控えの機械の root の `/root/.ssh/authorized_keys` に、開発の機械の `~/.ssh/ireru.pub` を、この命令だけに縛って
+足します。sshd は 3 と同じ `forced-commands-only` にし、`AllowUsers` には `root@192.0.2.5` を足します。防火壁は、
+開発の機械からの 22 番を通します(機械の前か、許した番地から打ちます)。
+
+```
+command="/usr/local/sbin/ireru",restrict,from="192.0.2.5" ssh-ed25519 AAAA... ireru
+```
 
 ### 6. 知らせる命令を置く
 
 `/usr/local/sbin/hikae-shirase` に、1 つ目の引数を件名、標準入力を本文として人に届ける命令を置きます。控えの機械から
 出せる物(メールを出す命令、スマートフォンに知らせる命令など)にします。
 
-### 7. 毎晩写し、毎月比べる
+### 7. 入れて、試す
+
+ここからは開発の機械で打ちます。1 行目で、`kanri/hikae/ireru.txt` に書いた物(比べる命令と systemd のタイマー)が
+入り、`rsnapshot configtest` を通り、タイマーが動き出します。2 行目で今夜の分を今写し、3 行目で結果を見ます。
 
 ```bash
-sudo cp kanri/hikae/hikae-*.service kanri/hikae/hikae-*.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now hikae-daily.timer hikae-weekly.timer hikae-monthly.timer hikae-kurabe.timer
+ssh -i ~/.ssh/ireru root@192.0.2.4 kanri/hikae
+ssh -i ~/.ssh/ireru root@192.0.2.4 ugokasu kanri/hikae hikae-daily.service
+ssh -i ~/.ssh/ireru root@192.0.2.4 miru kanri/hikae
 ```
 
 写すのは毎晩 3 時です。週と月の分は、その少し前に、日の分から移します。比べるのは、毎月の初めの日曜の 5 時です。
-どれも、終わるたびに知らせが届きます。
+どれも、終わるたびに知らせが届きます。直したら、コミットして 1 行目を打てば、数秒で入れ替わります。
 
 ### 8. 絞る
 
-ここまで動くのを確かめてから、控えの機械に入る道(ssh は管理の機械からだけ)と、出る道(各機械の 22 番、知らせの先、
+ここまで動くのを確かめてから、控えの機械に入る道(ssh は管理の機械と、5 の開発の機械からだけ)と、出る道(各機械の 22 番、知らせの先、
 DNS、時刻、更新)を絞ります。防火壁を替える命令は、機械の前か、許す番地から打ちます。許していない番地からの ssh の
 中で防火壁を作り直すと、その ssh が切れて、戻せなくなります。
 
