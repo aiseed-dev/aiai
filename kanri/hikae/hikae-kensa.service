@@ -1,5 +1,5 @@
 [Unit]
-Description=hikae: read the whole backup disk (btrfs scrub, or sha256sum -c of every day)
+Description=hikae: check every day kept with sha256sum -c
 
 [Service]
 Type=oneshot

@@ -1,5 +1,5 @@
 [Unit]
-Description=hikae: read the whole backup disk on the first of each month at 6 o'clock
+Description=hikae: check every day kept, on the first of each month at 6 o'clock
 
 [Timer]
 OnCalendar=*-*-01 06:00

@@ -13,10 +13,8 @@ A backup is there to put things back when the original is gone:
   is broken into cannot reach or delete the backups; `utsusu` copies the
   days to a disk kept in another place.
 - It goes back in time: one folder a day, every day for two weeks, one a
-  week up to two months, one a month after that. On btrfs each day is a
-  read-only snapshot of one tree written in place, so a large file that
-  changes a little shares the rest; elsewhere an unchanged file is a hard
-  link to the day before.
+  week up to two months, one a month after that; a file unchanged since
+  an earlier day is a hard link to it.
 - It runs unwatched and tells when it stops: each run writes a status file
   and can send it to report_url (tools/hikae_uketoru.py receives it); on a
   failure notify_command runs; `miru --max-age-hours` notices a silent stop.
@@ -39,7 +37,7 @@ A backup is there to put things back when the original is gone:
     python3 hikae.py kurabe [--day D] [--machine M] [--path P]   # put a day back into a scratch folder and compare it with the machines
     python3 hikae.py modosu --machine M --path P --to DIR [--day D]   # put a place back into a folder
     python3 hikae.py miru [--dir DIR] [--max-age-hours 26] [--notify]  # the last results
-    python3 hikae.py kensa              # read the whole disk: btrfs scrub, or sha256sum -c of every day (monthly)
+    python3 hikae.py kensa              # read the whole disk: sha256sum -c of every day (monthly)
     python3 hikae.py utsusu --to DIR    # copy the days to a disk kept in another place
     python3 hikae.py kagi --from ADDR   # the line for root's authorized_keys on each machine
 """
@@ -73,9 +71,7 @@ DEFAULTS = {
     "known_hosts": "/etc/hikae/known_hosts",
     "status_dir": "/var/lib/hikae",
     "link_days": 3,
-    "layout": "auto",      # "btrfs" (snapshots), "hardlink", or "auto" (btrfs when dest is on btrfs)
     "require_mount": True,  # dest must be a disk of its own; when it is not mounted, nothing is copied
-    "btrfs": "btrfs",
     "report_url": "",
     "report_token_file": "",
     "notify_command": [],
@@ -266,17 +262,10 @@ def new_record(kind, day=None):
             "machines": [], "problems": [], "notes": []}
 
 
-def fs_type(path):
-    r = subprocess.run(["stat", "-f", "-c", "%T", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    return r.stdout.strip()
-
-
 def disk_problem(cfg, path):
     """A copy must not land on the system disk when the backup disk is missing or broken."""
     if cfg["require_mount"] and not os.path.ismount(path):
         return f"{path} に盤がつながっていません(マウントされていない)。OS の盤を埋めないよう、写しません"
-    if cfg["layout"] == "btrfs" and fs_type(path) != "btrfs":
-        return f"{path} が btrfs ではありません({fs_type(path) or '見えない'})。写しません"
     return ""
 
 
@@ -297,16 +286,9 @@ def toru(cfg, today=None):
     if free_pct(dest) < cfg["min_free_pct"]:
         record["problems"].append(f"写し先の空きが {free_pct(dest)}% しかありません")
         return finish(cfg, record, None)
-    snap = uses_btrfs(cfg)
     last = days_in(dest)[-1] if days_in(dest) else None
-    if snap:  # one live tree, written in place; each night becomes a read-only snapshot
-        work = os.path.join(dest, ".ima")
-        if not os.path.isdir(work):
-            subprocess.run([cfg["btrfs"], "subvolume", "create", work], check=True, stdout=subprocess.DEVNULL)
-        earlier, extra = [], ["--inplace", "--no-whole-file"]
-    else:  # a new tree each night; unchanged files are hard links to the earlier days
-        work = prepare_work(dest, today)
-        earlier, extra = [d for d in reversed(days_in(dest)) if d != today][: cfg["link_days"]], []
+    work = prepare_work(dest, today)
+    earlier = [d for d in reversed(days_in(dest)) if d != today][: cfg["link_days"]]
     for m in cfg.get("machine", []):
         mrec = {"name": m["name"], "declarations": [], "items": []}
         record["machines"].append(mrec)
@@ -335,7 +317,7 @@ def toru(cfg, today=None):
             os.makedirs(into, exist_ok=True)
             link = [os.path.join(dest, d, m["name"], parent.lstrip("/")) for d in earlier]
             link = [p for p in link if os.path.isdir(p)]
-            rc, tail, _ = rsync(cfg, ["-aHAX", "--numeric-ids", "--delete"] + extra + [f"--link-dest={p}" for p in link]
+            rc, tail, _ = rsync(cfg, ["-aHAX", "--numeric-ids", "--delete"] + [f"--link-dest={p}" for p in link]
                                 + excludes(it) + [remote(m, it["path"]), into.rstrip("/") + "/"])
             problem = ""
             if rc not in (0, VANISHED):
@@ -354,14 +336,11 @@ def toru(cfg, today=None):
         json.dump(record, f, ensure_ascii=False, indent=1)
     final = os.path.join(dest, today)
     if os.path.exists(final):
-        remove_day(cfg, final, snap)
-    if snap:
-        subprocess.run([cfg["btrfs"], "subvolume", "snapshot", "-r", work, final], check=True, stdout=subprocess.DEVNULL)
-    else:
-        os.rename(work, final)
+        shutil.rmtree(final)
+    os.rename(work, final)
     if record["ok"]:
         for d in sorted(set(days_in(dest)) - days_to_keep(days_in(dest), today, cfg)):
-            remove_day(cfg, os.path.join(dest, d), snap)
+            shutil.rmtree(os.path.join(dest, d))
     return finish(cfg, record, dest)
 
 
@@ -409,12 +388,6 @@ def write_sums(day, before):
     os.replace(os.path.join(day, "SHA256SUMS.tmp"), os.path.join(day, "SHA256SUMS"))
 
 
-def uses_btrfs(cfg):
-    if cfg["layout"] != "auto":
-        return cfg["layout"] == "btrfs"
-    return fs_type(cfg["dest"]) == "btrfs"
-
-
 def days_to_keep(days, today, cfg):
     """Every day for daily_days, the newest of each week up to weekly_days, the newest of
     each month up to monthly_days; and always the newest day. Run only after a good night."""
@@ -430,13 +403,6 @@ def days_to_keep(days, today, cfg):
         elif age < cfg["monthly_days"]:
             months[(day.year, day.month)] = d
     return keep | set(weeks.values()) | set(months.values())
-
-
-def remove_day(cfg, path, snap):
-    if snap:
-        subprocess.run([cfg["btrfs"], "subvolume", "delete", path], check=True, stdout=subprocess.DEVNULL)
-    else:
-        shutil.rmtree(path)
 
 
 def finish(cfg, record, dest):
@@ -613,9 +579,8 @@ def compare(cfg, machine, item, restored_parent, since):
 # ---------- the copy kept in another place ----------
 
 def utsusu(cfg, to):
-    """Copies the days to a disk that is kept elsewhere (fire, theft), keeping the
-    sharing between days: btrfs send/receive of the snapshots, or rsync -H of the tree.
-    The same days are kept there as here."""
+    """Copies the days to a disk that is kept elsewhere (fire, theft) with rsync -H, so the
+    hard links between days stay and take no room. The same days are kept there as here."""
     dest = cfg["dest"]
     problem = disk_problem(cfg, dest)
     if problem:
@@ -625,59 +590,31 @@ def utsusu(cfg, to):
         disk = os.path.dirname(disk)
     if os.stat(disk).st_dev in (os.stat("/").st_dev, os.stat(dest).st_dev):
         return 1, f"{to} は、別の盤の上にありません(つないで mount してから)"
-    snap = uses_btrfs(cfg)
-    if snap and fs_type(disk) != "btrfs":
-        return 1, f"{to} の盤が btrfs ではありません"
-    days = days_in(dest)
     os.makedirs(to, exist_ok=True)
-    if snap:
-        have, parent = set(days_in(to)), None
-        for d in days:
-            if d not in have:
-                send = subprocess.Popen([cfg["btrfs"], "send", "-q"] + (["-p", os.path.join(dest, parent)] if parent else [])
-                                        + [os.path.join(dest, d)], stdout=subprocess.PIPE)
-                got = subprocess.run([cfg["btrfs"], "receive", to], stdin=send.stdout, stdout=subprocess.DEVNULL)
-                send.stdout.close()
-                if send.wait() or got.returncode:
-                    return 1, f"{d} を写せませんでした(btrfs send/receive)"
-            parent = d
-    else:
-        r = subprocess.run(["rsync", "-aHAX", "--numeric-ids", "--delete", "--exclude=/.*", dest.rstrip("/") + "/",
-                            to.rstrip("/") + "/"], stderr=subprocess.PIPE, text=True, errors="replace")
-        if r.returncode:
-            return 1, r.stderr.strip()
+    r = subprocess.run(["rsync", "-aHAX", "--numeric-ids", "--delete", "--exclude=/.*", dest.rstrip("/") + "/",
+                        to.rstrip("/") + "/"], stderr=subprocess.PIPE, text=True, errors="replace")
+    if r.returncode:
+        return 1, r.stderr.strip()
     there = days_in(to)
-    for d in sorted(set(there) - days_to_keep(there, there[-1], cfg)) if there else []:
-        remove_day(cfg, os.path.join(to, d), snap)
-    return 0, f"{len(days_in(to))} 日分を {to} に写しました(最後の日 {days_in(to)[-1] if days_in(to) else 'なし'})"
+    return 0, f"{len(there)} 日分を {to} に写しました(最後の日 {there[-1] if there else 'なし'})"
 
 
 # ---------- reading the whole disk ----------
 
 def kensa(cfg):
-    """kurabe reads only the latest day, so a block that only old days hold could rot unseen.
-    On btrfs, scrub reads every block against its checksum; elsewhere every day is checked
-    with sha256sum -c. Run monthly."""
+    """kurabe reads only the latest day, so a file that only old days hold could rot unseen.
+    Every day is checked with sha256sum -c. Run monthly."""
     dest, record = cfg["dest"], new_record("kensa")
     problem = disk_problem(cfg, dest)
     if problem:
         record["problems"].append(problem)
         return finish(cfg, record, None)
-    if uses_btrfs(cfg):
-        r = subprocess.run([cfg["btrfs"], "scrub", "start", "-B", dest], stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True, errors="replace")
-        lines = [x.strip() for x in r.stdout.splitlines() if x.strip()]
-        if r.returncode or not any("no errors found" in x for x in lines):
-            record["problems"].append("btrfs scrub で誤りがありました: " + " / ".join(lines[-6:]))
-        else:
-            record["notes"].append("btrfs scrub: " + " / ".join(x for x in lines if x.startswith(("Total to scrub", "Duration", "Error summary"))))
-    else:
-        for d in days_in(dest):
-            r = subprocess.run(["sha256sum", "--quiet", "--strict", "-c", "SHA256SUMS"], cwd=os.path.join(dest, d),
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-            if r.returncode:
-                record["problems"].append(f"{d} の SHA256SUMS と合いません: " + " ".join(r.stdout.split("\n")[:3]))
-        record["notes"].append(f"{len(days_in(dest))} 日分を sha256sum -c で確かめました")
+    for d in days_in(dest):
+        r = subprocess.run(["sha256sum", "--quiet", "--strict", "-c", "SHA256SUMS"], cwd=os.path.join(dest, d),
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        if r.returncode:
+            record["problems"].append(f"{d} の SHA256SUMS と合いません: " + " ".join(r.stdout.split("\n")[:3]))
+    record["notes"].append(f"{len(days_in(dest))} 日分を sha256sum -c で確かめました")
     return finish(cfg, record, dest)
 
 
@@ -811,7 +748,7 @@ def main():
     m.add_argument("--kurabe-max-age-days", type=float, default=0, help="戻して比べた結果がこれより古いと、止まっていると見る")
     m.add_argument("--kensa-max-age-days", type=float, default=0, help="盤を調べた結果がこれより古いと、止まっていると見る")
     m.add_argument("--notify", action="store_true", help="NG か古いときに notify_command を動かす")
-    sub.add_parser("kensa", help="盤の全部を読んで確かめる(btrfs scrub か sha256sum -c)。月に 1 度")
+    sub.add_parser("kensa", help="全部の日を sha256sum -c で確かめる。月に 1 度")
     o = sub.add_parser("utsusu", help="別の所に置く盤に、日々を写す")
     o.add_argument("--to", required=True, help="その盤の上のフォルダー")
     g = sub.add_parser("kagi", help="各機械の authorized_keys に置く 1 行")
