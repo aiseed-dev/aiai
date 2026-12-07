@@ -1,0 +1,123 @@
+= メールの控え 設計書
+:日付: 2026-12-07
+:対象: kanri/hikae/ の utsusu.txt、tsukuru.py、rsnapshot.conf、hikae-*.service、hikae-*.timer、kurabe.py、docs/manual.adoc
+:toc:
+:toc-title: 目次
+
+== 1. 目的
+
+deb2 のメールの箱(`/var/vmail`)が、盤の故障、誤って消すこと、乗っ取りで無くなったときに、戻せるようにします。
+要るのは 3 つです。
+
+. 夜ごとに写す。
+. 止まったら、人に知らせる。
+. 時々、本当に戻せるかを見る。
+
+== 2. 機械
+
+[cols="1,1,3",options="header"]
+|===
+|機械 |番地 |役
+|控えの機械 `backup` |192.168.100.4 |Debian 13。夜ごとに deb2 へ取りに行き、自分の HDD に置く
+|deb2 |192.168.100.3 |メールの機械(Postfix、Dovecot)。元
+|管理の机 MacBook Pro |192.168.100.8 |控えの機械に入れる、戻す、を打つ
+|===
+
+控えの機械に入れるのは、MacBook Pro からの ssh だけです。控えの機械から出られるのは、DNS、NTP、80/443、DHCP、
+debpc と deb2 の 22 番だけです。
+
+== 3. 取りに行く形
+
+控えの機械が deb2 へ取りに行きます。deb2 からは、控えの機械に届きません。deb2 が乗っ取られても、控えは消されません。
+
+* 控えの機械の root が、鍵 `/root/.ssh/backup_p384` で deb2 の root に入ります。
+* deb2 の root の `authorized_keys` では、この鍵を `command="/usr/bin/rrsync -ro /",restrict,from="192.168.100.4"` に
+  縛っています。この鍵でできるのは、読むことだけです。
+* deb2 の sshd は `PermitRootLogin forced-commands-only` で、root は `command=` の付いた鍵でだけ入れます。
+
+== 4. 写す物
+
+[cols="1,3",options="header"]
+|===
+|写す |`/var/vmail/`(Dovecot の箱)
+|写さない |DKIM の秘密鍵(`/etc/opendkim`)、利用者のパスワードのハッシュ(`/etc/dovecot/users`)、証明書の鍵
+(`/etc/letsencrypt`)。どれも作り直せます。控えの盤は暗号化しないので、秘密の値を置きません
+|===
+
+箱は Maildir で、1 通が 1 つのファイルです。書いている途中のメールは `tmp/` にあり、書き終わってから `new/` に
+名前を替えて移ります。そのため、メールを止めずに写しても、1 通ずつ壊れずに写ります。
+
+== 5. 写すソフト
+
+Debian の rsnapshot(Debian 13 は 1.5.1-1)を使います。設定は `rsnapshot.conf` の 1 つだけです。設定の項目はタブで区切るので、
+手では書きません。写す物を `utsusu.txt` に 1 行ずつ(機械の名前、番地、写す道、外す道)書き、`tsukuru.py` が
+`rsnapshot.conf` を作ります。
+
+* 自分で作ったプログラム(hikae.py)と比べて決めました(2026-12-07)。直しと検査を Debian に任せられ、こちらで
+  見るのは設定と、足した小さな物だけになります。
+* rsync で写し、前の日と同じファイルはハードリンクにします。日を重ねても、変わった分しか場所を取りません。
+* 写しはふつうのフォルダーです。rsnapshot が無くても、`cp` や `rsync` で戻せます。
+
+出典: Debian「Package: rsnapshot (1.5.1-1)」(https://packages.debian.org/trixie/rsnapshot)、rsnapshot(1) の
+説明書(https://manpages.debian.org/trixie/rsnapshot/rsnapshot.1.en.html)。2026-12-07 に確かめた。
+
+== 6. 写し先と残し方
+
+* 写し先は、OS の盤と別の HDD を ext4 にして `/srv/hikae` につなぎ、その中の `/srv/hikae/rsnapshot/` に置きます。
+  盤は暗号化しません(2026-11-29 の本人の決め)。壊れた時に、鍵が無くて開けられないことを避けるためです。
+* HDD が無い夜は写しません。写す前に、systemd が `mountpoint` で HDD を確かめて止めます。rsnapshot の
+  `no_create_root 1` も重ね、OS の盤を埋めないようにします。
+* fstab は `nofail` にし、HDD が壊れても控えの機械は起動します。
+
+[cols="1,1,2",options="header"]
+|===
+|残す物 |数 |遡れる日
+|daily |14 |2 週間は毎日
+|weekly |8 |2 か月までは週に 1 つ
+|monthly |12 |1 年までは月に 1 つ
+|===
+
+== 7. 時刻
+
+[cols="1,1,2",options="header"]
+|===
+|systemd の単位 |時刻 |すること
+|`hikae-daily` |毎晩 3:00 |deb2 から写す
+|`hikae-weekly` |日曜 2:50 |一番古い日の分を週の分に移す
+|`hikae-monthly` |毎月 1 日 2:40 |一番古い週の分を月の分に移す
+|`hikae-kurabe` |毎月の初めの日曜 5:00 |最新の写しと deb2 を比べる
+|===
+
+週と月の分は、日の分を写す前に移します。どのタイマーも `Persistent=true` で、止まっていた間の分は、起動したときに動きます。
+
+== 8. 知らせ
+
+どの単位も、終わるたびに、よいときも欠けたときも、`ExecStopPost` で `/usr/local/sbin/hikae-shirase` に結果を渡します。
+1 つ目の引数が件名(単位の名前と結果)、標準入力が本文(その回の記録)です。知らせが来ない夜は、控えの機械が止まっています。
+
+届け方はまだ決めていません。決まるまでは、`hikae-shirase` は記録(journal)に書くだけにします。
+
+== 9. 戻せるかを見る
+
+月に 1 度、`kurabe.py`(`/usr/local/sbin/hikae-kurabe`)が、最新の写し `daily.0` と deb2 の `/var/vmail` を、同じ読むだけの
+鍵で `rsync --checksum` を使って比べます(写さずに比べるだけ)。
+
+* 写しと違うファイルのうち、写した後に deb2 で変わった物、新しく届いた物は、よしとします。
+* 写した後に変わっていないのに違うファイルがあれば、NG として名前を出します。
+
+== 10. ファイル
+
+[cols="1,3",options="header"]
+|===
+|ファイル |控えの機械で置く所
+|`utsusu.txt`、`tsukuru.py` |置かない。aiai の中で `rsnapshot.conf` を作る
+|`rsnapshot.conf` |`/etc/rsnapshot.conf`
+|`kurabe.py` |`/usr/local/sbin/hikae-kurabe`
+|`hikae-daily`、`hikae-weekly`、`hikae-monthly`、`hikae-kurabe` の `.service` と `.timer` |`/etc/systemd/system/`
+|知らせの命令 |`/usr/local/sbin/hikae-shirase`(この機械で書く)
+|===
+
+== 11. まだ決めていないこと
+
+* 知らせを人に届ける形。
+* 火事と盗難に備えて、別の場所に置く HDD。

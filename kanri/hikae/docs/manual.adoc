@@ -1,0 +1,147 @@
+= メールの控え マニュアル
+:日付: 2026-12-07
+:toc:
+:toc-title: 目次
+
+形と訳は、設計書(`design.adoc`)にあります。打つのは、管理の机の MacBook Pro から ssh で入った控えの機械
+(`ssh niji@192.168.100.4`)の上です。1 つ打ったら、結果を見てから次に進みます。
+
+== 1. 入れる
+
+=== 1.1 HDD を用意する
+
+`lsblk -f` で、OS と別の HDD の名前を見て、`/dev/sdX` を読み替えます。`mkfs` で中身が消えます。
+
+[source,bash]
+----
+sudo mkfs.ext4 -L hikae /dev/sdX
+sudo mkdir -p /srv/hikae
+echo 'LABEL=hikae /srv/hikae ext4 noatime,nofail,x-systemd.device-timeout=10s 0 2' | sudo tee -a /etc/fstab
+sudo mount /srv/hikae
+sudo mkdir /srv/hikae/rsnapshot
+----
+
+=== 1.2 rsnapshot と、aiai のファイルを置く
+
+aiai のリポジトリを控えの機械に写し(`git clone https://github.com/aiseed-dev/aiai.git`)、その中で打ちます。
+
+[source,bash]
+----
+sudo apt install rsnapshot
+sudo cp kanri/hikae/rsnapshot.conf /etc/rsnapshot.conf
+sudo install -m 755 kanri/hikae/kurabe.py /usr/local/sbin/hikae-kurabe
+sudo cp kanri/hikae/hikae-*.service kanri/hikae/hikae-*.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+----
+
+=== 1.3 知らせの命令を置く
+
+届け方が決まるまでは、記録に書くだけの命令にします。
+
+[source,bash]
+----
+printf '#!/bin/sh\n{ echo "$1"; cat; } | logger -t hikae-shirase\n' | sudo tee /usr/local/sbin/hikae-shirase
+sudo chmod 755 /usr/local/sbin/hikae-shirase
+----
+
+=== 1.4 deb2 を読めるかを試す
+
+鍵 `/root/.ssh/backup_p384` と、deb2 の側の縛り(設計書の 3)は、もうあります。
+
+[source,bash]
+----
+sudo rsync -e 'ssh -i /root/.ssh/backup_p384 -o IdentitiesOnly=yes' --list-only root@192.168.100.3:/var/vmail/
+----
+
+`Host key verification failed` と出たら、deb2 の画面で `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` を打って
+出た指紋と、控えの機械で `ssh-keyscan -t ed25519 192.168.100.3 | ssh-keygen -lf -` を打って出た指紋が同じことを
+確かめてから、`ssh-keyscan -t ed25519 192.168.100.3 | sudo tee -a /root/.ssh/known_hosts` で書きます。
+
+=== 1.5 1 回写して、比べる
+
+[source,bash]
+----
+sudo rsnapshot configtest
+sudo rsnapshot -t daily
+sudo systemctl start hikae-daily.service
+sudo journalctl -u hikae-daily -n 30 --no-pager
+sudo du -sh /srv/hikae/rsnapshot/daily.0/deb2/var/vmail
+sudo hikae-kurabe
+----
+
+`configtest` は設定の誤りを、`-t` は動かす命令を出すだけで何も写しません。`hikae-kurabe` が「すべて合っています」と
+出せば、写しは正しい形です。
+
+=== 1.6 タイマーを動かす
+
+[source,bash]
+----
+sudo systemctl enable --now hikae-daily.timer hikae-weekly.timer hikae-monthly.timer hikae-kurabe.timer
+systemctl list-timers 'hikae-*' --no-pager
+----
+
+== 2. 毎日見ること
+
+知らせ(今は記録)を見ます。
+
+[source,bash]
+----
+sudo journalctl -t hikae-shirase --since yesterday --no-pager
+----
+
+* `hikae-daily.service: success 0` が毎朝あれば、写せています。
+* 無い朝は、控えの機械が止まっているか、タイマーが動いていません。`systemctl list-timers 'hikae-*'` と、
+  `sudo journalctl -u hikae-daily -n 50 --no-pager` を見ます。
+* `failed` で、記録に `mountpoint` が出ていれば、HDD がつながっていません。`sudo mount /srv/hikae` を試し、
+  つながらなければ HDD を見ます。
+* `ssh` や `rsync` の誤りが出ていれば、deb2 が止まっているか、鍵の縛りが替わっています。1.4 を打って確かめます。
+* 月に 1 度の `hikae-kurabe.service` で NG が出たら、名前の出たファイルを、写しと deb2 で見比べます。
+
+== 3. 戻す
+
+`daily.0` が昨夜、`daily.1` がその前の夜、`weekly.0` が先週、`monthly.0` が先月の写しです。写しの中の箱は
+`/srv/hikae/rsnapshot/<名前>/deb2/var/vmail/` にあります。
+
+控えの機械の鍵は読むだけなので、控えの機械から deb2 に書くことはできません。MacBook Pro を通して、人が戻します。
+
+=== 3.1 控えの機械で、戻す物をまとめる
+
+1 人の箱を戻すときは、最後の `vmail` を `vmail/aiseed.dev/<名前>` に替えます。
+
+[source,bash]
+----
+sudo tar -C /srv/hikae/rsnapshot/daily.0/deb2/var --numeric-owner -cpf /tmp/vmail.tar vmail
+sudo chown niji /tmp/vmail.tar
+----
+
+=== 3.2 MacBook Pro で、deb2 に運ぶ
+
+[source,bash]
+----
+scp -3 niji@192.168.100.4:/tmp/vmail.tar niji@192.168.100.3:/tmp/vmail.tar
+----
+
+=== 3.3 deb2 で、箱に戻す
+
+メールを受けている途中で書き替えないように、Postfix と Dovecot を止めてから戻します。
+
+[source,bash]
+----
+sudo systemctl stop postfix dovecot
+sudo tar -C /var --numeric-owner -xpf /tmp/vmail.tar
+sudo chown -R vmail:vmail /var/vmail
+sudo systemctl start dovecot postfix
+sudo doveadm force-resync -A '*'
+rm /tmp/vmail.tar
+----
+
+最後に、控えの機械の `/tmp/vmail.tar` も消します(`sudo rm /tmp/vmail.tar`)。メールのアプリで、戻したメールが
+見えることを確かめます。
+
+== 4. 設定を替える
+
+写す物を替えるときは、`kanri/hikae/utsusu.txt` を直し、`python3 kanri/hikae/tsukuru.py` で `rsnapshot.conf` を
+作り直します。データベースは、書いている途中に写すと壊れるので、持ち主が 3 時より前に書き出したフォルダーを写します。
+
+`kanri/hikae/` のファイルを aiai で直してコミットし、控えの機械で `git pull` してから、1.2 の `cp` と `install` と
+`daemon-reload` を打ち直します。`rsnapshot.conf` を替えたら、`sudo rsnapshot configtest` を通します。
