@@ -14,7 +14,7 @@ description: 会社の人が、自社のコンピューターとシステムに�
 3. **決まり。** 普段の形を先に書き、そこから外れた物を異常と見る。決まりごとに、何を見るか、どの記録か、調べる命令、鳴った時に最初にする事。
 4. **通知。** 誰が受け、何分以内に何をするか。鳴りすぎを週ごとに直す。
 
-この仕事は、Anthropic の Cyber Verification Program の Defense Access が許す仕事の一つ(detection engineering)です。Defense Access の始め方は `docs/確かめの始め方.md`(サイトでは https://door.aiseed.dev/check/ )にあります。
+この仕事は、Anthropic の Cyber Verification Program の Defense Access が許す仕事の一つ(detection engineering)です。Defense Access の始め方は `docs/確かめの始め方.md`(https://github.com/aiseed-dev/aiai/blob/main/kanri/tashikame/docs/確かめの始め方.md )にあります。
 
 ## 始める前に聞くこと
 

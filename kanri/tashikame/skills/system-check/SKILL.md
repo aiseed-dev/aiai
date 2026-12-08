@@ -7,7 +7,7 @@ description: 自社のシステム(基幹システムへの追加の開発、営
 
 このガイドは、自社のシステムを守る人が、AI と一緒に穴を見つけて直すための物です。確かめる相手は、自社が持ち主のシステムと、自社に納められたコードだけです。
 
-考え方の背景は、解説「AI で自社のシステムを確かめる」(https://door.aiseed.dev/guide/check-your-systems-with-ai/ )にあります。人が読む始め方の手順(申し込み、運用の決まり、渡す物、最初の一つ)は、「確かめの始め方」(https://door.aiseed.dev/check/ 、リポジトリでは `docs/確かめの始め方.md`)にあります。
+考え方の背景は、解説「AI で自社のシステムを確かめる」(https://door.aiseed.dev/guide/check-your-systems-with-ai/ )にあります。人が読む始め方の手順(申し込み、運用の決まり、渡す物、最初の一つ)は、「確かめの始め方」(https://github.com/aiseed-dev/aiai/blob/main/kanri/tashikame/docs/確かめの始め方.md 、リポジトリでは `docs/確かめの始め方.md`)にあります。
 
 ## 前提の決まり
 

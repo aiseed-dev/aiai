@@ -5,7 +5,7 @@
 ## 1. Anthropic「Cyber Verification Program」(ヘルプの記事、2026-10-06 更新)
 
 - https://support.claude.com/en/articles/14604842-cyber-verification-program
-- 運営から渡された記事のコピーで読みました。公開の URL は上のとおりです。確かめた事: 三つの枠(Defense Access、Red Team Access、Specialized Access)。Defense Access の「できること」に incident response が入ること。毎日の安全な開発と警報の切り分けは一般のモデルでできること。CVP に入った者は全員データの保持が必須で、悪用の監視のためであること。ZDR は保持の免除を持つ組織の社内の用途だけであること。既定では社内の用途だけで、客への仕事は別の承認が要ること。Defense Access に要る多要素認証と 7 日ごとの API の鍵の入れ替え、2026-12-15 からのフィッシングに強い多要素認証と長く使う API の鍵の不可。
+- 2026-12-08 に確かめ。確かめた事: 三つの枠(Defense Access、Red Team Access、Specialized Access)。Defense Access の「できること」に incident response が入ること。毎日の安全な開発と警報の切り分けは一般のモデルでできること。CVP に入った者は全員データの保持が必須で、悪用の監視のためであること。ZDR は保持の免除を持つ組織の社内の用途だけであること。既定では社内の用途だけで、客への仕事は別の承認が要ること。Defense Access に要る多要素認証と 7 日ごとの API の鍵の入れ替え、2026-12-15 からのフィッシングに強い多要素認証と長く使う API の鍵の不可。
 
 ## 2. 個人情報の保護に関する法律(平成 15 年法律第 57 号)
 
@@ -45,13 +45,13 @@
 
 - https://www.ppc.go.jp/personalinfo/legal/kengenInin/
 - 一覧(簡略版) https://www.ppc.go.jp/files/pdf/kengeninin_list_simple_R8.pdf
-- 確かめた事: 委任の業種と報告先の一覧(金融庁の所管の業者、電気通信業、放送業、郵便、宅地建物取引業、マンション管理業、住宅宿泊管理業など)。毎年更新されること。
+- 確かめた事: 委任の業種と報告先の一覧(金融庁の所管の業者、電気通信業、放送業、郵便、宅地建物取引業、マンション管理業、住宅宿泊管理業など)。一覧が毎年更新されることは、5 の「漏えい等の対応とお役立ち資料」の頁に書いてあります。
 
-## 9. 警察庁「サイバー事案に関する相談窓口」
+## 9. 警察庁「サイバー事案に関する相談・通報窓口」
 
 - https://www.npa.go.jp/bureau/cyber/soudan.html
 - 都道府県警察の連絡先 https://www.npa.go.jp/bureau/cyber/ichiran.html
-- 確かめた事: 全国統一のオンライン受付の窓口(通報、相談、情報提供。e-Gov 電子申請。都道府県警察本部か警察署を選ぶ)。人命に関わる事案は警察署、緊急は 110 番。被害届は最寄りの警察署。技術的な相談は IPA 情報セキュリティ安心相談窓口(https://www.ipa.go.jp/security/anshin/about.html )。
+- 2026-12-08 に確かめ。確かめた事: 事業者向けの「法人専用相談・通報窓口 サイバー被害110番」(都道府県警察本部のサイバー部門の職員が受ける。連絡先は都道府県ごとの PDF)。オンライン受付の窓口(通報、相談、情報提供。e-Gov 電子申請。都道府県警察本部か警察署を選ぶと、そこへ知らされる)。警察相談専用電話 #9110。人命に関わる事案は警察署、緊急は 110 番。技術的な相談は IPA 情報セキュリティ安心相談窓口(https://www.ipa.go.jp/security/anshin/about.html )。
 
 ## 10. 警察庁「ランサムウェア被害防止対策」
 
@@ -61,13 +61,14 @@
 ## 11. 警察庁サイバー警察局「令和 7 年上半期におけるサイバー空間をめぐる脅威の情勢等について」(令和 7 年 9 月)
 
 - https://www.npa.go.jp/publications/statistics/cybersecurity/data/R7kami/R07_kami_cyber_jyosei.pdf
+- 2026-12-08 に、新しい版の「令和 7 年」(https://www.npa.go.jp/publications/statistics/cybersecurity/data/R7/R07_cyber_jousei.pdf )と「令和 8 年上半期」(https://www.npa.go.jp/publications/statistics/cybersecurity/data/R8kami/R08_kami_cyber_jousei.pdf )が出ていることを確かめました。この手引きの数字は、令和 7 年上半期の物です。
 - 確かめた数字(本文 p.8 と p.59 のコラム): ランサムウェアの被害の報告 116 件、中小企業 77 件で約 3 分の 2。調査・復旧に 1,000 万円以上を要した組織の割合 50% から 59%。VPN やリモートデスクトップ用の機器からの侵入が感染経路の 8 割以上。原因に安易な ID とパスワード、管理されずに残った不要なアカウント。金曜日の終業後に入り月曜日の朝までに暗号化、遠隔操作の道具をバックドアに、ログとバックアップの消去。
 
 ## 12. IPA「コンピュータウイルス・不正アクセスに関する届出について」
 
 - https://www.ipa.go.jp/security/todokede/crack-virus/about.html
 - 確かめた事: 国内のウイルス感染と不正アクセスの被害の届出を受け付けること。根拠は経済産業省の告示「コンピュータウイルス対策基準」「コンピュータ不正アクセス対策基準」。協力を求める書き方で、未遂の場合も届出を歓迎。メールで送る。届け出た情報は被害の分析等に使う。
-- 読めなかった事: 届出先のメールのアドレス(画像)。
+- 2026-12-08 に確かめ。頁は 2026-11-12 に直され、届出の様式が新しくなっています。届出先のメールのアドレスは画像ですが、画像の代わりの文字で読めます(ウイルスは virus、不正アクセスは crack の、ipa.go.jp のアドレス)。
 
 ## 13. JPCERT/CC「インシデント報告の受付」
 
@@ -88,7 +89,7 @@
 ## 16. 国家サイバー統括室「官民連携関連」の「サイバー攻撃時の報告様式の統一について」
 
 - https://www.cyber.go.jp/policy/group/cyber/policy.html
-- 確かめた事(要約で読んだ): 令和 7 年 5 月 28 日の関係省庁申合せ、令和 8 年 9 月 15 日の改定と、その他サイバー攻撃等事案の共通様式の制定。共通様式は、一覧の手続のほか、警察への相談を行う場合にも使えること。
+- 2026-12-08 に頁を開いて確かめ。確かめた事: 令和 7 年 5 月 28 日の関係省庁申合せ、令和 8 年 9 月 15 日の改定と、その他サイバー攻撃等事案の共通様式の制定。共通様式は、一覧の手続のほか、警察への相談を行う場合にも使えること。
 
 ## 17. 電気通信事業法(昭和 59 年法律第 86 号)
 
@@ -112,7 +113,8 @@
 
 - https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/plan/appendix-l--events-to-monitor
 - 確かめた事: 03 の表のイベントの番号(4624、4625、4648、4672、4688、4697、4698、4719、4720、4722、4724、4728、4732、4738、4740、4756、4768、4769、4771、4776、4778、4779、1102)と、その要約。監査の設定によって記録されない番号があること。
-- 確かめていない事: 7045(System の記録)、ログインの種類の値。
+- ログインの種類の値(2 は Interactive、3 は Network、10 は RemoteInteractive)は、4625 の頁で確かめました(https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4625 、2026-12-08)。
+- 確かめていない事: 7045(System の記録)。
 
 ## 21. Anthropic「Cyber Verification Program Security Requirements」(ヘルプの記事)
 

@@ -114,7 +114,7 @@ jiko/
   - `skills/system-check/` — 自社のコードを読んで穴を見つけ、直す。事故の後の「同じ穴が他に無いか」はこちら。
   - `skills/detection/` — 監視の決まりを作る。04 の「戻した後の監視」から渡します。
   - `skills/kagi/` と `kagi/` — サーバーのポート、鍵、記録を表と突き合わせる道具。00 の一覧と 02 の止めた後の確かめに使えます。
-  - `docs/確かめの始め方.md`(サイトでは https://door.aiseed.dev/check/ ) — Defense Access の始め方。
+  - `docs/確かめの始め方.md`(https://github.com/aiseed-dev/aiai/blob/main/kanri/tashikame/docs/確かめの始め方.md ) — Defense Access の始め方。
 
 ## 確かめていない事(このガイドの全体)
 
