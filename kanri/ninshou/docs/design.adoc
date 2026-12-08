@@ -280,7 +280,7 @@ PocketBase の扱い: この仕組みでは使いません。自分で作るア�
 
 ----
  開発者の機械 ──993、465──▶ deb2 の Dovecot と Postfix ─ bind ─▶ slapd(127.0.0.1:389)
- 開発者のブラウザー ──443──▶ Cloudflare ──▶ deb2 の Caddy ─▶ LemonLDAP::NG(id.aiseed.dev)─ 読む ─▶ slapd
+ 開発者のブラウザー ──443──▶ Cloudflare(Access)──▶ deb2 の Caddy ─▶ LemonLDAP::NG(id.aiseed.dev)─ 読む ─▶ slapd
  Forgejo など ── OpenID Connect ──▶ LemonLDAP::NG
  ninshou(deb2 の root が打つ道具)── slapd と LemonLDAP::NG のセッションを書き替える
 ----
@@ -291,6 +291,21 @@ PocketBase の扱い: この仕組みでは使いません。自分で作るア�
   使えません(§16)。サインインには、必ずパスキーが要ります(§10)。LemonLDAP::NG の管理の画面(manager)は、
   Caddy の `remote_ip`(繋いできた相手の番地。ヘッダーから取る `client_ip` ではない)で家の網の番地だけに絞り、
   その名前は公開の DNS に載せません。
+* `id.aiseed.dev` と、LemonLDAP::NG につなぐ Web の道具(Forgejo など)の前に、Cloudflare Access を置きます。
+  インターネットの誰もが LemonLDAP::NG の portal に届く形をやめ、CVE の多い部分(§6)を、仲間のほかからは触れない
+  所に置くためです。Access は外の門で、パスキーの代わりではありません。中のサインイン(§10)は、そのまま要ります。
+** 通す決まり(policy)は「アドレスが `@aiseed.dev` で終わる人」で、入り方は、メールに届く一時の番号(One-time PIN)
+   です。番号は `<名前>@aiseed.dev` に届くので、メールを止めた人(§11)には届きません。人の一覧を Cloudflare に
+   持たないので、人を足すときに Cloudflare を触らずに済みます。番号は 10 分で切れます。
+** Access のサインインが続く長さは 7 日にします(既定は 24 時間で、15 分から 1 か月の間で決められます)。中で
+   パスキーを毎回使うので、外の門を毎日にしても、守りはあまり増えず、手間が増えます。
+** Access を通らずに deb2 に来る道を閉じます。deb2 の ufw は 443 を Cloudflare の番地に開けていますが、それは
+   Cloudflare のどのアカウントからの要求でも通ります。そこで、自分で作った証明書の Authenticated Origin Pulls を、
+   名前ごと(per-hostname)に入れ、Caddy の `client_auth`(`require_and_verify`)で、その証明書を出した相手だけを
+   通します。Cloudflare が用意する共通の証明書(global)は、どのアカウントからでも同じなので使いません。名前ごとに
+   するのは、メールの受け口(`mail-inbound`)のように Access の外にある名前を、巻き込まないためです。
+** Access の設定は Cloudflare の画面にあり、リポジトリには入りません。作り直せるように、上の決まりをこの節に書いて
+   おきます。Cloudflare をやめるときは、Access と AOP を外せば、中の形はそのまま動きます。
 * サインインの cookie と、パスキーの名前(RP ID)は、`id.aiseed.dev` だけにします。`aiseed.dev` 全体にすると、
   ほかのサイトのどれか 1 つに入られたときに、開発者のサインインまで取られるためです。
 * LemonLDAP::NG の portal は、Debian の `lemonldap-ng-fastcgi-server` で動かし、Caddy の後ろに置きます。Debian の部品は、
@@ -428,6 +443,8 @@ deb2 の記録(journal)に書きます。
 |LemonLDAP::NG |サインインのセッション、OpenID Connect の作り直し用の token(オフラインのセッション)、登録した
 パスキーを消す。人を探す filter に `kaihatsu` を入れておき、消し漏れがあっても入れないようにする
 |Dovecot |`doveadm kick <アドレス>` で、つながったままのメールのアプリを切る
+|Cloudflare Access |Zero Trust の画面で、その人のセッションを取り消す(人ごとに取り消せる)。メールが止まるので、
+次の一時の番号は届かない
 |Forgejo |管理の命令で、その人を止める。SSH の鍵とアクセス用の token は OpenID Connect を通らないので、止めた後に
 鍵と token で clone も push もできないことを、作る順の 8 で確かめる
 |ファイルの共有(SFTP) |link:../../kyouyuu/docs/manual.adoc[共有のマニュアル] の 4 の手順で、鍵を消し、接続を切る
@@ -510,6 +527,10 @@ deb2 <deb2 の番地> /var/backups/ninshou/
   cookie の範囲とパスキーの名前(RP ID)が `id.aiseed.dev` だけで、cookie に `Secure` と `HttpOnly` が付くことを
   確かめます。RP ID は、後から替えると登録したパスキーが全部使えなくなるので、全員が登録する前に決めます。§10 の形
   (Web 用のパスワード、登録用の一時の値、閉じる画面)も、ここで説明書と実際で確かめます。
+. *Access を前に置く。* §7 の決まりで Access を入れ、per-hostname の AOP と Caddy の `client_auth` を入れます。
+  Debian 13 の Caddy は 2.6.2 なので、`client_auth` の中の書き方(信じる証明書の指し方)は、その版の説明書で
+  確かめます。入れたら、deb2 の番地へ直に、と、Access を通さない別の名前から、の 2 つの道で、要求が断られることを
+  確かめます。Zero Trust の無料の契約で、何人まで使えるかも、ここで Cloudflare の画面で確かめます。
 . *Dovecot に LDAP を足す(切り替え 1)。* passdb を「`ldap` の後に今の `passwd-file`」の 2 つにし、userdb を `ldap`
   だけにします。Dovecot は、前の passdb で合わなければ次を試します(`passdb_result_failure` の既定は `continue`)。
   userdb の中身(箱の場所)は今と同じで、全員が slapd にいるので、`doveadm user` で全員を確かめてから読み込み直します。
@@ -518,7 +539,9 @@ deb2 <deb2 の番地> /var/backups/ninshou/
 . *passwd-file を外す(切り替え 2)。* 全部の機械が替わったら、passdb の `passwd-file` を外し、`/etc/dovecot/users` を
   消します。
 . *道具をつなぐ。* Forgejo などを、LemonLDAP::NG の OpenID Connect の相手として足します。Forgejo の中のパスワードの
-  サインインと、自分でアカウントを作る画面は閉じます。
+  サインインと、自分でアカウントを作る画面は閉じます。Forgejo が LemonLDAP::NG の token の口を呼ぶのは、サーバー
+  から直になので、Access の門を通れません。この呼び出しは deb2 の中の道(`127.0.0.1` か、Caddy の中だけの名前)で
+  済ませ、Access を外す道を作らないことを確かめます。
 . *止める練習をする。* 架空の人を作って全部を渡し、`ninshou tomeru` で、§11 の表の物が全部止まることを確かめます。
   パスキーだけのサインイン、git の SSH と token、SFTP、つないだままの IMAP も試します。
 . *控えを足す。* `ninshou-hikae.timer` を入れ、`utsusu.txt` に §13 の行を足します。
@@ -544,6 +567,10 @@ Dovecot の設定の差分、LemonLDAP::NG の設定の手順です。作った�
 . *サインインの画面を外に開くか。* 決めた(2026-12-08): 外に開きます(§7)。開発者は家の外にいて、WireGuard を
   入れてもらう形は、使う人の手間が大きいのでやめました。Cloudflare を通し、サインインはパスキーにし、管理の画面だけを
   家の網に絞ります。LemonLDAP::NG は CVE が多いので(§6)、Debian の安全のための更新を毎朝入れます。
+. *Cloudflare Access を前に置くか。* 決めた(2026-12-08、本人の案を受けて): 置きます(§7)。サインインの画面を外に
+  開いたまま、LemonLDAP::NG の portal に届く人を、`@aiseed.dev` のメールを受け取れる人に絞れます。入り方は
+  メールの一時の番号にし、人の一覧を Cloudflare に持ちません。Cloudflare は、もう Web とメールの前に置いているので、
+  新しく頼る相手は増えません。
 . *止めた人の箱とメール。* 決めた(2026-12-07): 取引のメールは会社の電子取引の置き場に移し、箱は 1 年持って
   その間その人宛てを代表に回し、1 年たったら消します(§11)。
 
@@ -591,6 +618,13 @@ Dovecot の設定の差分、LemonLDAP::NG の設定の手順です。作った�
   パスワードの形 https://doc.dovecot.org/2.4.1/core/config/auth/schemes.html
 * ONLYOFFICE Docs の JWT https://api.onlyoffice.com/docs/docs-api/additional-api/signature/ 、Euro-Office https://github.com/Euro-Office
 * Forgejo のサインイン https://forgejo.org/docs/latest/user/authentication/ (検索の結果で確かめた)
+* Cloudflare Access(2026-12-08 に確かめた): 一時の番号 https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/
+  (10 分で切れる)、サインインの長さ https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/
+  (既定 24 時間、15 分から 1 か月、人ごとに取り消せる)、Access の札を元で確かめる
+  https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/ 、
+  Authenticated Origin Pulls https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/
+  (global の証明書は全部のアカウントで同じ。zone-level と per-hostname は自分の証明書)、Caddy の `tls` の `client_auth`
+  https://caddyserver.com/docs/caddyfile/directives/tls 、Debian 13 の caddy 2.6.2-12+deb13u1 https://packages.debian.org/trixie/caddy
 * Debian 13 の部品: slapd 2.6.10+dfsg-1、lemonldap-ng 2.21.2+ds-1+deb13u4、dovecot-ldap と dovecot-auth-lua と dovecot-sqlite
   1:2.4.1+dfsg1-6+deb13u7(https://packages.debian.org/trixie/ の各部品)、zitadel/oidc の部品
   https://packages.debian.org/trixie/golang-github-zitadel-oidc-dev 。kanidm、keycloak、
