@@ -542,7 +542,9 @@ deb2 <deb2 の番地> /var/backups/ninshou/
 . *Access を前に置く。* §7 の決まりで Access を入れ、per-hostname の AOP と Caddy の `client_auth` を入れます。
   Debian 13 の Caddy は 2.6.2 なので、`client_auth` の中の書き方(信じる証明書の指し方)は、その版の説明書で
   確かめます。順は、Cloudflare で名前ごとの証明書を付けて AOP を入れてから、Caddy の `client_auth` にします。逆の
-  順だと、その名前の要求が全部断られます。入れたら、deb2 の番地へ直に、と、Access を通さない別の名前から、の
+  順だと、その名前の要求が全部断られます。共有のスニペット `(cf)` にはもう `tls` の行(Origin CA の証明書)があるので、名前の
+  ブロックに `client_auth` の `tls` を足すと `tls` が 2 つになります。2.6.2 が受けずに `caddy validate` が落ちたら、
+  そのブロックでは `import cf` をやめ、`(cf)` の `tls` 以外の行を写します。入れたら、deb2 の番地へ直に、と、Access を通さない別の名前から、の
   2 つの道で、要求が断られることを確かめます。seed の「客の IP」の確かめ(seed の配備の 0-7)も、もう 1 度します。
 . *Dovecot に LDAP を足す(切り替え 1)。* passdb を「`ldap` の後に今の `passwd-file`」の 2 つにし、userdb を `ldap`
   だけにします。Dovecot は、前の passdb で合わなければ次を試します(`passdb_result_failure` の既定は `continue`)。
