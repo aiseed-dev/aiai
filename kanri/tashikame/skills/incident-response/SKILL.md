@@ -40,7 +40,7 @@ description: 会社の中でサイバーの事故(不正なアクセス、ラン
 - Defense Access には、多要素認証と、API の鍵を少なくとも 7 日ごとに替えることを、組織として示す必要があります。2026-12-15 からは、フィッシングに強い多要素認証が要り、長く使う API の鍵は使えなくなります。
 - CVP の承認を持つ組織は、承認に関わる侵害や悪用の疑いを 72 時間以内に、セキュリティの事故を 24 時間以内に、Anthropic に報告します(`sources.md` 21。05 章の 6)。
 
-だから、事故の記録や名簿を Claude に渡すことは、そのデータを Anthropic の側に保持させることです。守ること 4 の「伏せてから渡す」は、この理由で必ず行います。CVP に入るかどうか、入り方は、このガイドの範囲の外で、サイトの「確かめの始め方」(https://door.aiseed.dev/check/ 、リポジトリでは `docs/確かめの始め方.md`)にあります。
+だから、事故の記録や名簿を Claude に渡すことは、そのデータを Anthropic の側に保持させることです。守ること 4 の「伏せてから渡す」は、この理由で必ず行います。CVP に入るかどうか、入り方は、このガイドの範囲の外で、サイトの「確かめの始め方」(https://aiai.aiseed.dev/kanri/tashikame.html 、リポジトリでは `docs/確かめの始め方.md`)にあります。
 
 ## いつ、どの章を開くか
 
@@ -114,7 +114,7 @@ jiko/
   - `skills/system-check/` — 自社のコードを読んで穴を見つけ、直す。事故の後の「同じ穴が他に無いか」はこちら。
   - `skills/detection/` — 監視の決まりを作る。04 の「戻した後の監視」から渡します。
   - `skills/kagi/` と `kagi/` — サーバーのポート、鍵、記録を表と突き合わせる道具。00 の一覧と 02 の止めた後の確かめに使えます。
-  - `docs/確かめの始め方.md`(https://github.com/aiseed-dev/aiai/blob/main/kanri/tashikame/docs/確かめの始め方.md ) — Defense Access の始め方。
+  - `docs/確かめの始め方.md`(https://aiai.aiseed.dev/kanri/tashikame.html ) — Defense Access の始め方。
 
 ## 確かめていない事(このガイドの全体)
 

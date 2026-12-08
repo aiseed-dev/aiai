@@ -66,6 +66,7 @@ def inline(text, keep=None):
         return f"\x00{len(keep) - 1}\x00"
 
     text = re.sub(r"`([^`]+)`", lambda m: hold(f"<code>{html.escape(m[1])}</code>"), text)
+    text = re.sub(r"<(https?://[^>\s]+)>", lambda m: hold(f'<a href="{html.escape(m[1])}">{html.escape(m[1])}</a>'), text)
 
     def link(m):
         label, href = m[1], m[2]
@@ -142,6 +143,12 @@ def markdown(text, sources=False):
         elif m := re.fullmatch(r"\{\{fig:([\w-]+)\}\}", line.strip()):
             out.append(figure(m[1]))
             i += 1
+        elif line.startswith("> ") or line == ">":
+            j = i
+            while j < len(lines) and (lines[j].startswith("> ") or lines[j] == ">"):
+                j += 1
+            out.append("<blockquote>" + markdown("\n".join(l[2:] for l in lines[i:j]), sources) + "</blockquote>")
+            i = j
         elif line.startswith("```"):
             j = i + 1
             while j < len(lines) and not lines[j].startswith("```"):
@@ -171,7 +178,7 @@ def markdown(text, sources=False):
             i = j
         else:
             j = i
-            while (j < len(lines) and lines[j].strip() and not lines[j].startswith(("#", "```", "|"))
+            while (j < len(lines) and lines[j].strip() and not lines[j].startswith(("#", "```", "|", "> "))
                    and not LIST_ITEM.match(lines[j])):
                 j += 1
             para = join_lines(lines[i:j])
@@ -627,6 +634,38 @@ def for_people(body):
     return "\n".join(out)
 
 
+# Documents for people that sit beside a guide, each a page of its own: (address, Markdown file, what it is)
+DOCS = [("/kanri/tashikame.html", os.path.join(ROOT, "kanri", "tashikame", "docs", "確かめの始め方.md"),
+         "自社のシステムを AI で確かめる、人が読む始め方")]
+
+
+def load_docs():
+    """[(address, title, description, body)] of DOCS; the body's ## headings carry ids for the list at the top."""
+    out = []
+    for url, path, description in DOCS:
+        text = read(path)
+        m = re.search(r"^# (.+)$", text, re.M)
+        title = m[1].strip() if m else description
+        body = text[m.end():] if m else text
+        n = iter(range(1, 1000))
+        body = re.sub(r"^## (.+)$", lambda h: f"## {h[1].strip()} {{#s{next(n)}}}", body, flags=re.M)
+        out.append((url, title, description, body))
+    return out
+
+
+def doc_page(url, title, description, body):
+    heads = re.findall(r"^## (.+?) \{#([\w-]+)\}$", body, re.M)
+    toc = '<ol class="toc">' + "".join(f'<li><a href="#{a}">{inline(t)}</a></li>' for t, a in heads) + "</ol>"
+    return page(title, f"""<article>
+<p class="kicker">手引き</p>
+<h1>{html.escape(title)}</h1>
+<p class="lead">{inline(description)}</p>
+{toc}
+<div class="prose">{markdown(body, sources=True)}</div>
+{annai_html(url)}
+</article>""", description)
+
+
 def skill_page(name, step, title, description, raw, body):
     return page(title, f"""<article>
 <p class="kicker">{html.escape(step) or "手引き"}</p>
@@ -745,7 +784,7 @@ def adoc_entries(url, title, sections):
         {"u": f"{url}#{x['id']}", "t": title, "h": x["title"], "x": text(x["html"])} for x in sections[1:]]
 
 
-def search_index(skills, kangaekata, articles=(), pages=()):
+def search_index(skills, kangaekata, articles=(), pages=(), docs=()):
     """[{u, t, h, x}] (address, title, heading, text) of the pages and their
     sections, which sagasu.js searches and the server's AI picks from. pages is
     [(address, title, sections)] of the pages made from AsciiDoc: 使い方 and the introductions."""
@@ -758,6 +797,10 @@ def search_index(skills, kangaekata, articles=(), pages=()):
         out.append({"u": f"/kangaekata.html#{m[2]}", "t": "考え方", "h": m[1], "x": plain(m[3])})
     for url, title, parts in pages:
         out += adoc_entries(url, title, parts)
+    for url, title, description, body in docs:
+        out.append({"u": url, "t": title, "h": "", "x": plain(description)})
+        out += [{"u": f"{url}#{m[2]}", "t": title, "h": m[1], "x": plain(m[3])}
+                for m in re.finditer(r"^## (.+?) \{#([\w-]+)\}\n(.*?)(?=^## |\Z)", body, re.M | re.S)]
     # words Gemini tied to a page (tools/kaiseki_jidou.py), so the search finds it by them
     words = {}
     for y in jidou("yougo.json", []):
@@ -902,6 +945,9 @@ def main():
         shutil.copyfile(src, os.path.join(OUT, name))
     for name, s in skills.items():
         write(os.path.join(OUT, "skills", f"{name}.html"), skill_page(name, *s))
+    docs_ = load_docs()
+    for url, title, description, body in docs_:
+        write(os.path.join(OUT, url.lstrip("/")), doc_page(url, title, description, body))
     kangaekata = read(os.path.join(HERE, "app", "assets", "kangaekata.md"))
     # Every section gets an id, so the list at the top can jump to it (a long page on a phone)
     heads = []
@@ -962,7 +1008,7 @@ def main():
     write(os.path.join(OUT, "kaiseki", "kiroku.html"), page("直し方の記録", kiroku_page(), "読まれ方の記録から、aiai のサイトをどう直したか"))
     write(os.path.join(OUT, "sagasu.json"), json.dumps(search_index(
         skills, kangaekata, articles,
-        [("/tsukaikata.html", "使い方", usage_sections(read(MANUAL)))] + [(f"/shoukai/{n}.html", t, s) for n, t, s in shoukai]), ensure_ascii=False))
+        [("/tsukaikata.html", "使い方", usage_sections(read(MANUAL)))] + [(f"/shoukai/{n}.html", t, s) for n, t, s in shoukai], docs_), ensure_ascii=False))
     print(f"{OUT} に、スキル {len(skills)} のページを作りました")
 
 

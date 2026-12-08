@@ -578,6 +578,7 @@ main.doc button.button { font: inherit; font-weight: 700; cursor: pointer; }
 .prose code { font-size: 0.9em; background: var(--bg-2); padding: 1px 6px; border-radius: 6px; }
 .prose pre { background: var(--bg-2); padding: 14px 16px; border-radius: 12px; overflow-x: auto; }
 .prose pre code { background: none; padding: 0; }
+.prose blockquote { margin: 16px 0; padding: 4px 16px; border-left: 4px solid var(--line); background: var(--bg-2); border-radius: 8px; }
 .table { overflow-x: auto; margin: 16px 0; }
 .prose table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
 .prose th, .prose td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
