@@ -304,6 +304,14 @@ PocketBase の扱い: この仕組みでは使いません。自分で作るア�
    名前ごと(per-hostname)に入れ、Caddy の `client_auth`(`require_and_verify`)で、その証明書を出した相手だけを
    通します。Cloudflare が用意する共通の証明書(global)は、どのアカウントからでも同じなので使いません。名前ごとに
    するのは、メールの受け口(`mail-inbound`)のように Access の外にある名前を、巻き込まないためです。
+** deb2 の Caddy は seed と共有です。`client_auth` は、共有のスニペット `(cf)` には書かず、AOP を入れた名前の
+   ブロックにだけ書きます。`(cf)` に書くと、Cloudflare で AOP を入れていない名前の要求が、全部 TLS で断られます。
+   1 つの Caddy に `client_auth` のある名前と無い名前が混ざるので、TLS の名前(SNI)を守っていない名前にして、
+   Host だけ守った名前にする抜け道を、全体の設定の `strict_sni_host on` で閉じます。Caddy の説明書は
+   `client_auth` を置くと自動で入ると書いていますが、Debian 13 の 2.6.2 で同じかは確かめていないので、書いて
+   おきます(seed の預かりの Caddyfile も同じにしています)。
+** Cloudflare の番地を信じる設定(`trusted_proxies`)と、seed の `header_up X-Forwarded-For {client_ip}` は、AOP の
+   後も要ります。AOP は Cloudflare と deb2 の間の TLS の名乗りで、客の番地の数え方は変えないためです。
 ** 料金は、Zero Trust の無料の契約(Free)で足ります。無料は 50 人までで、それを超えると 1 人月 7 ドルの契約
    (Pay-as-you-go)になります。AOP は、どの契約でも使えます。1 人は、初めて Access でサインインしたときから、外す
    まで 1 つの席を使います。無料の契約では、Access の記録は 24 時間しか残らないので、誰がいつ入ったかは、
@@ -533,8 +541,9 @@ deb2 <deb2 の番地> /var/backups/ninshou/
   (Web 用のパスワード、登録用の一時の値、閉じる画面)も、ここで説明書と実際で確かめます。
 . *Access を前に置く。* §7 の決まりで Access を入れ、per-hostname の AOP と Caddy の `client_auth` を入れます。
   Debian 13 の Caddy は 2.6.2 なので、`client_auth` の中の書き方(信じる証明書の指し方)は、その版の説明書で
-  確かめます。入れたら、deb2 の番地へ直に、と、Access を通さない別の名前から、の 2 つの道で、要求が断られることを
-  確かめます。
+  確かめます。順は、Cloudflare で名前ごとの証明書を付けて AOP を入れてから、Caddy の `client_auth` にします。逆の
+  順だと、その名前の要求が全部断られます。入れたら、deb2 の番地へ直に、と、Access を通さない別の名前から、の
+  2 つの道で、要求が断られることを確かめます。seed の「客の IP」の確かめ(seed の配備の 0-7)も、もう 1 度します。
 . *Dovecot に LDAP を足す(切り替え 1)。* passdb を「`ldap` の後に今の `passwd-file`」の 2 つにし、userdb を `ldap`
   だけにします。Dovecot は、前の passdb で合わなければ次を試します(`passdb_result_failure` の既定は `continue`)。
   userdb の中身(箱の場所)は今と同じで、全員が slapd にいるので、`doveadm user` で全員を確かめてから読み込み直します。
