@@ -610,6 +610,7 @@ main.doc button.button { font: inherit; font-weight: 700; cursor: pointer; }
 
 .toc { margin: 16px 0 0; padding: 16px 20px 16px 40px; background: var(--bg-2); border-radius: 14px; color: var(--muted); }
 .toc li { margin: 4px 0; }
+.toc.numbered { list-style: none; padding-left: 20px; }
 .toc a { text-decoration: none; }
 .toc a:hover { text-decoration: underline; }
 

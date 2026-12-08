@@ -655,7 +655,8 @@ def load_docs():
 
 def doc_page(url, title, description, body):
     heads = re.findall(r"^## (.+?) \{#([\w-]+)\}$", body, re.M)
-    toc = '<ol class="toc">' + "".join(f'<li><a href="#{a}">{inline(t)}</a></li>' for t, a in heads) + "</ol>"
+    # the headings carry their own numbers, so the list does not add more
+    toc = '<ul class="toc numbered">' + "".join(f'<li><a href="#{a}">{inline(t)}</a></li>' for t, a in heads) + "</ul>"
     return page(title, f"""<article>
 <p class="kicker">手引き</p>
 <h1>{html.escape(title)}</h1>
