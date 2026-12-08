@@ -1,5 +1,7 @@
 [Unit]
 Description=hikae: rsnapshot weekly
+# if the machine was off, the timers fire together at boot; rsnapshot allows one run at a time
+After=hikae-monthly.service
 
 [Service]
 Type=oneshot

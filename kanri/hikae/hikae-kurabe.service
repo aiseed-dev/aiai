@@ -1,5 +1,7 @@
 [Unit]
 Description=hikae: compare the newest snapshot with the machines (kurabe.py)
+# if the machine was off, the timers fire together at boot; rsnapshot allows one run at a time
+After=hikae-daily.service hikae-weekly.service hikae-monthly.service
 
 [Service]
 Type=oneshot

@@ -1,12 +1,14 @@
 = メールの控え 設計書
-:日付: 2026-12-07
-:対象: kanri/hikae/ の utsusu.txt、tsukuru.py、rsnapshot.conf、hikae-*.service、hikae-*.timer、kurabe.py、docs/manual.adoc
+:日付: 2026-12-08
+:対象: kanri/hikae/ の utsusu.txt、tsukuru.py、rsnapshot.conf、ssh_config、hikae-*.service、hikae-*.timer、kurabe.py、docs/manual.adoc
 :toc:
 :toc-title: 目次
 
 == 1. 目的
 
-deb2 のメールの箱(`/var/vmail`)が、盤の故障、誤って消すこと、乗っ取りで無くなったときに、戻せるようにします。
+deb2 のメールの箱(`/var/vmail`)とファイルの共有(`/srv/sftp`)が、盤の故障、誤って消すこと、乗っ取りで無くなった
+ときに、戻せるようにします。入られないことだけを目指すのではなく、入られても、すぐに元に戻せることを目指します。
+そのため、控えは、deb2 に入った人にも消せない所に置きます。
 要るのは 3 つです。
 
 . 夜ごとに写す。
@@ -30,16 +32,18 @@ debpc と deb2 の 22 番だけです。
 
 控えの機械が deb2 へ取りに行きます。deb2 からは、控えの機械に届きません。deb2 が乗っ取られても、控えは消されません。
 
-* 控えの機械の root が、鍵 `/root/.ssh/backup_p384` で deb2 の root に入ります。
-* deb2 の root の `authorized_keys` では、この鍵を `command="/usr/bin/rrsync -ro /",restrict,from="192.168.100.4"` に
-  縛っています。この鍵でできるのは、読むことだけです。
+* 控えの機械の root が、写す物ごとに 1 本の鍵で、deb2 の root に入ります(2026-12-08 から。鍵の名前と、つなぐ先は
+  `tsukuru.py` が作る `ssh_config` にあります)。
+* deb2 の root の `authorized_keys` では、それぞれの鍵を `command="/usr/bin/rrsync -ro <写すフォルダー>",restrict,
+  from="192.168.100.4"` に縛っています。1 本の鍵でできるのは、1 つのフォルダーを読むことだけです。鍵が漏れても、
+  パスワードのハッシュや、ほかの鍵は読めません。
 * deb2 の sshd は `PermitRootLogin forced-commands-only` で、root は `command=` の付いた鍵でだけ入れます。
 
 == 4. 写す物
 
 [cols="1,3",options="header"]
 |===
-|写す |`/var/vmail/`(Dovecot の箱)、`/srv/kyouyuu/`(link:../../kyouyuu/[ファイルの共有])
+|写す |`/var/vmail/`(Dovecot の箱)、`/srv/sftp/`(link:../../kyouyuu/[ファイルの共有])
 |写さない |DKIM の秘密鍵(`/etc/opendkim`)、利用者のパスワードのハッシュ(`/etc/dovecot/users`)、証明書の鍵
 (`/etc/letsencrypt`)。どれも作り直せます。控えの盤は暗号化しないので、秘密の値を置きません
 |===
@@ -64,7 +68,14 @@ Debian の rsnapshot(Debian 13 は 1.5.1-1)を使います。設定は `rsnapsho
 == 6. 写し先と残し方
 
 * 写し先は、OS の盤と別の HDD を ext4 にして `/srv/hikae` につなぎ、その中の `/srv/hikae/rsnapshot/` に置きます。
-  盤は暗号化しません(2026-11-29 の本人の決め)。壊れた時に、鍵が無くて開けられないことを避けるためです。
+  盤は暗号化しません(2026-11-29 の本人の決め。2026-12-08 に、契約書と識別情報の入るファイルの共有を足した時に
+  考え直し、同じにしました)。暗号化が守るのは、機械や盤が盗まれた時です。控えの機械は deb2 と同じ家にあり、deb2 の
+  盤も暗号化していません。家に入って控えを盗める人は、deb2 も盗めるので、控えだけを暗号化しても、読まれる物は
+  減りません。暗号化しないので、壊れた時に、鍵が無くて開けられないこともありません。
+* 家の外に置く控え(11)は、暗号化します(LUKS)。運ぶ途中や置いた先で無くなることが、家の中より多いためです。
+  合言葉は紙に書いて、家と、控えを置く所とは別の所の 2 か所に置き、開けられなくなることを避けます。
+* 写しの置き場 `/srv/hikae/rsnapshot` は `700` にします。写しのファイルの持ち主は deb2 の番号のままなので、控えの
+  機械に同じ番号の人がいても読めないようにするためです。
 * HDD が無い夜は写しません。写す前に、systemd が `mountpoint` で HDD を確かめて止めます。rsnapshot の
   `no_create_root 1` も重ね、OS の盤を埋めないようにします。
 * fstab は `nofail` にし、HDD が壊れても控えの機械は起動します。
@@ -89,21 +100,26 @@ Debian の rsnapshot(Debian 13 は 1.5.1-1)を使います。設定は `rsnapsho
 |===
 
 週と月の分は、日の分を写す前に移します。どのタイマーも `Persistent=true` で、止まっていた間の分は、起動したときに動きます。
+起動したときに幾つかが一度に動いても、rsnapshot は 1 つずつしか動けないので、単位の `After=` で、月、週、日、比べる、の
+順に並べます。
 
 == 8. 知らせ
 
 どの単位も、終わるたびに、よいときも欠けたときも、`ExecStopPost` で `/usr/local/sbin/hikae-shirase` に結果を渡します。
 1 つ目の引数が件名(単位の名前と結果)、標準入力が本文(その回の記録)です。知らせが来ない夜は、控えの機械が止まっています。
 
-届け方はまだ決めていません。決まるまでは、`hikae-shirase` は記録(journal)に書くだけにします。
+届け方はまだ決めていません。決まるまでは、`hikae-shirase` は記録(journal)に書くだけにします。外のサービスで届ける形に
+するときは、ファイルの名前(相手や契約の名前が入る)を送らず、数だけを送ります。
 
 == 9. 戻せるかを見る
 
-月に 1 度、`kurabe.py`(`/usr/local/sbin/hikae-kurabe`)が、最新の写し `daily.0` と deb2 の `/var/vmail` を、同じ読むだけの
+月に 1 度、`kurabe.py`(`/usr/local/sbin/hikae-kurabe`)が、最新の写し `daily.0` と deb2 の写す物を、同じ読むだけの
 鍵で `rsync --checksum` を使って比べます(写さずに比べるだけ)。
 
-* 写しと違うファイルのうち、写した後に deb2 で変わった物、新しく届いた物は、よしとします。
-* 写した後に変わっていないのに違うファイルがあれば、NG として名前を出します。
+* 写しと違うファイルのうち、写した後に deb2 で変わった物、新しく届いた物、名前だけが替わった物(メールを読んで
+  `new/` から `cur/` に移った物など)は、よしとします。
+* 写した後に変わっていないのに違うファイル、写しより古いのに写しに無いファイルがあれば、NG として名前を出します。
+* 写しが空なら、NG です。
 
 == 10. ファイル
 
@@ -112,6 +128,7 @@ Debian の rsnapshot(Debian 13 は 1.5.1-1)を使います。設定は `rsnapsho
 |ファイル |控えの機械で置く所
 |`utsusu.txt`、`tsukuru.py` |置かない。aiai の中で `rsnapshot.conf` を作る
 |`rsnapshot.conf` |`/etc/rsnapshot.conf`
+|`ssh_config` |`/etc/hikae/ssh_config`(写す物ごとの鍵と、つなぐ先)
 |`kurabe.py` |`/usr/local/sbin/hikae-kurabe`
 |`hikae-daily`、`hikae-weekly`、`hikae-monthly`、`hikae-kurabe` の `.service` と `.timer` |`/etc/systemd/system/`
 |知らせの命令 |`/usr/local/sbin/hikae-shirase`(この機械で書く)
@@ -120,4 +137,4 @@ Debian の rsnapshot(Debian 13 は 1.5.1-1)を使います。設定は `rsnapsho
 == 11. まだ決めていないこと
 
 * 知らせを人に届ける形。
-* 火事と盗難に備えて、別の場所に置く HDD。
+* 火事と盗難に備えて、別の場所に置く HDD。置くときは暗号化します(6)。

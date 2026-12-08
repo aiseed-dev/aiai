@@ -3,9 +3,12 @@
 :toc:
 :toc-title: 目次
 
-人に渡す資料と、組織が持つ物(契約書、電子取引のデータ)を、deb2 の OpenSSH の SFTP で分けます。使う人は、
-FileZilla で入ります。deb2 にもう入っている OpenSSH の設定を足すだけで、新しいソフトもプログラムも要りません。
-自分の資料は、それぞれの機械に置き、自分の AI と扱います。
+仲間(aiseed.dev のアカウントを持つ人)の共有のフォルダーと、組織が持つ物(契約書、電子取引のデータ)の置き場を、
+deb2 の OpenSSH の SFTP で持ちます。使う人は、FileZilla で入ります。deb2 にもう入っている OpenSSH の設定を足すだけで、
+新しいソフトもプログラムも要りません。自分の資料は、それぞれの機械に置き、自分の AI と扱います。
+
+外の人(取引の相手)には、鍵を渡しません。外の人に渡す物は、メールに付けて送ります(1 通 25 MiB まで。添付は
+符号にすると 3 割ほど大きくなるので、ファイルは 18 MB ほどまで)。
 
 == 1. 形
 
@@ -30,38 +33,52 @@ FileZilla で入ります。deb2 にもう入っている OpenSSH の設定を�
 
 === 1.2 フォルダー
 
-deb2 の `/srv/kyouyuu` の中に、2 つのフォルダーを置きます。使う人には、この中だけが見えます。
+deb2 の `/srv/sftp` の中にフォルダーを置きます。使う人には、この中だけが見えます。
 
 [cols="1,1,3"]
 |===
-|フォルダー |入れる人(グループ) |中身
+|フォルダー |入れる人 |中身
 
-|`watasu/`
-|皆(`kyouyuu`)
-|人に渡す資料。入ると、ここから始まります
+|`kyouyuu/`
+|仲間の皆(グループ `kyouyuu`)
+|共有のフォルダー。入ると、ここから始まります
 
 |`soshiki/`
-|代表と担当の人(`soshiki`)
-|組織が持つ物。契約書、電子取引のデータ
+|代表と担当の人(グループ `soshiki`)
+|組織が持つ物。契約書、電子取引のデータ。差し替えられて困る物(請求書など)も、ここに置きます
+
+|`<名前>/`
+|その人だけ
+|その人だけのフォルダー。要るときに作ります(3.3)
 |===
 
-同じグループの人は、互いのファイルを直し、消せます。誤って消した物は、控えから戻します(1.4)。
+同じグループの人は、互いのファイルを直し、消せます。誤って消した物は、控えから戻します(1.5)。誰が、いつ、
+どのファイルを書いた、消した、名前を替えたかは、記録に出ます(5)。
 
 === 1.3 口と鍵
 
-* *SFTP の口(2022)を、外に開けます。* この口では SFTP だけが使え、シェルも転送も使えず、`/srv/kyouyuu` の外は
+* *SFTP の口(2022)を、外に開けます。* この口では SFTP だけが使え、シェルも転送も使えず、`/srv/sftp` の外は
   見えません。管理の SSH(22)は、今のとおり家の網からだけにします。`kyouyuu` の人は、22 では入れません。
+* *deb2 に ssh で入る名前は、`kyouyuu` に入れません。* 入れると、その名前で 22 番に入れなくなります。代表も、
+  共有には別の名前を作ります。
 * *鍵だけで入ります。* 外に開けた SSH には、パスワードを試す接続が絶えず来ます。パスワードでは入れないので、
-  試しても入れません。
+  試しても入れません。1 つの番地から、サインインの前の接続を並べられるのは 3 つまでです。
 * *鍵は、使う人の機械ごとに 1 つ作ります。* 秘密の鍵は、その機械から出しません。deb2 には公開の鍵だけを置き、
-  置き場(`/etc/ssh/kyouyuu/<名前>`)は root の物なので、使う人は鍵を足したり替えたりできません。
+  置き場(`/etc/ssh/kyouyuu/<名前>`)は root の物なので、使う人は鍵を足したり替えたりできません。機械をなくしたら、
+  その機械の鍵の行だけを消します。
 
 設定は `60-kyouyuu.conf` です。
 
-=== 1.4 履歴と控え
+=== 1.4 量
+
+人ごとの量の上限は置きません。使うのは仲間だけで、`/srv/sftp` は deb2 の OS と同じ盤にあるので、盤の残りを
+毎日見ます(5)。
+
+=== 1.5 履歴と控え
 
 SFTP には履歴がありません。前の形に戻すのは、控えの仕組み(link:../../hikae/[メールの控え]、rsnapshot)が受け持ち、
-`/srv/kyouyuu` を夜ごとに写します。日ごとに 14 日、週ごとに 8 週、月ごとに 12 か月分を持ちます。
+`/srv/sftp` を夜ごとに写します。日ごとに 14 日、週ごとに 8 週、月ごとに 12 か月分を持ちます。戻し方は、控えの
+マニュアルの 3 にあります。
 
 == 2. 入れる(deb2)
 
@@ -73,16 +90,26 @@ aiai のリポジトリの中で打ちます。1 つ打ったら、結果を見�
 ----
 sudo addgroup kyouyuu
 sudo addgroup soshiki
-sudo install -d -o root -g root -m 755 /srv/kyouyuu /etc/ssh/kyouyuu
-sudo install -d -o root -g kyouyuu -m 2770 /srv/kyouyuu/watasu
-sudo install -d -o root -g soshiki -m 2770 /srv/kyouyuu/soshiki
+sudo install -d -o root -g root -m 755 /srv/sftp /etc/ssh/kyouyuu
+sudo install -d -o root -g kyouyuu -m 2770 /srv/sftp/kyouyuu
+sudo install -d -o root -g soshiki -m 2770 /srv/sftp/soshiki
 df -h /srv
 ----
 
-`/srv/kyouyuu` とその上のフォルダーは、root の物で、ほかの人が書けない形でなければなりません(OpenSSH の
+`/srv/sftp` とその上のフォルダーは、root の物で、ほかの人が書けない形でなければなりません(OpenSSH の
 `ChrootDirectory` の決まり)。`2770` の `2` で、中に作ったファイルはフォルダーのグループの物になります。
 
 === 2.2 SSH の設定
+
+先に、今の設定に `AllowUsers` があるかを見ます。
+
+[source,bash]
+----
+sudo sshd -T | grep -i -E '^allow(users|groups)'
+----
+
+`allowusers` が出たら、共有の人は、その並びにも名前が要ります(無いと、2022 番で誰も入れません)。人を足すたびに、
+`AllowUsers` の並びにも足します。
 
 今の SSH の窓は閉じずに置き、設定を入れた後に、別の窓で入れることを確かめます。
 
@@ -122,12 +149,13 @@ Cloudflare の DNS に、`sftp` の A の記録を、家の固定の番地で足
 
 === 2.6 控え
 
-写す物(`kanri/hikae/utsusu.txt`)に、`/srv/kyouyuu/` の行を足してあります。控えの機械で、新しい `rsnapshot.conf` を
-置き直し、試します。
+写す物(`kanri/hikae/utsusu.txt`)に、`/srv/sftp/` の行を足してあります。控えの機械で、控えのマニュアルの 1.4 の形で
+`/srv/sftp` を読むだけの鍵を作って deb2 に書き、新しい `rsnapshot.conf` と `ssh_config` を置き直して試します。
 
 [source,bash]
 ----
 sudo cp kanri/hikae/rsnapshot.conf /etc/rsnapshot.conf
+sudo cp kanri/hikae/ssh_config /etc/hikae/ssh_config
 sudo rsnapshot configtest
 sudo rsnapshot -t daily
 ----
@@ -140,6 +168,30 @@ sudo rsnapshot -t daily
 ----
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ----
+
+=== 2.8 記録が出るかを試す
+
+1 人目を足して(3)、FileZilla でファイルを 1 つ置き、消します。その後、deb2 で次を打ちます。
+
+[source,bash]
+----
+sudo journalctl --since '10 min ago' | grep -E 'open "|remove name'
+----
+
+置いたことと消したことが出れば、そのままで構いません。出ないときは、閉じ込めた中から記録の口(`/dev/log`)が
+見えていないので、中に記録の口をつなぎます(sftp-server(8) の説明書の通り)。使う人には `dev` のフォルダーが見えますが、
+中には入れません。
+
+[source,bash]
+----
+sudo install -d -o root -g root -m 755 /srv/sftp/dev
+sudo touch /srv/sftp/dev/log
+echo '/run/systemd/journal/dev-log /srv/sftp/dev/log none bind 0 0' | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload
+sudo mount /srv/sftp/dev/log
+----
+
+もう一度、置いて消し、記録に出ることを見ます。
 
 == 3. 人を足す
 
@@ -154,28 +206,51 @@ ssh-keygen -t ed25519 -f ~/.ssh/aiseed-kyouyuu
 ----
 
 できた 2 つのうち、`aiseed-kyouyuu.pub`(公開の鍵)だけを管理する人に渡します。`.pub` の付かない方は、
-秘密の鍵なので渡しません。公開の鍵は、本人から来た物かを、会うか電話で、中身の末尾を読み合わせて確かめます。
+秘密の鍵なので渡しません。
 
 === 3.2 deb2 に足す
 
-`<名前>` は、英小文字の呼び名です。組織の物を扱う人だけ、`soshiki` にも入れます。
+受け取った公開の鍵の、行の数と指紋を見ます。1 行で、指紋が、本人が自分の機械で `ssh-keygen -lf ~/.ssh/aiseed-kyouyuu.pub`
+を打って出した物と同じことを、会うか電話で読み合わせて確かめます。
+
+[source,bash]
+----
+ssh-keygen -lf aiseed-kyouyuu.pub
+----
+
+`<名前>` は、英小文字の呼び名です。deb2 に ssh で入る名前とは別にします(1.3)。
 
 [source,bash]
 ----
 sudo adduser --disabled-password --comment '' --no-create-home --home /nonexistent --shell /usr/sbin/nologin <名前>
 sudo adduser <名前> kyouyuu
-sudo adduser <名前> soshiki
 sudo install -o root -g root -m 644 aiseed-kyouyuu.pub /etc/ssh/kyouyuu/<名前>
 ----
 
-2 台目の機械の鍵は、同じファイルに 1 行足します。
+組織の物を扱う人だけ、`soshiki` にも入れます。
+
+[source,bash]
+----
+sudo adduser <名前> soshiki
+----
+
+2 台目の機械の鍵は、同じように指紋を確かめてから、同じファイルに 1 行足します。
 
 [source,bash]
 ----
 cat aiseed-kyouyuu.pub | sudo tee -a /etc/ssh/kyouyuu/<名前>
 ----
 
-=== 3.3 FileZilla で入る
+=== 3.3 その人だけのフォルダーを作る
+
+要るときだけ作ります。
+
+[source,bash]
+----
+sudo install -d -o <名前> -g <名前> -m 700 /srv/sftp/<名前>
+----
+
+=== 3.4 FileZilla で入る
 
 FileZilla は、公式のサイト(https://filezilla-project.org/)か、Debian の `filezilla` で入れます。ほかのサイトに置いて
 ある物は使いません。
@@ -186,35 +261,53 @@ FileZilla は、公式のサイト(https://filezilla-project.org/)か、Debian �
   選びます。
 . 初めてつなぐと、deb2 の鍵の指紋が出ます。管理する人から受け取った指紋(2.7)と同じことを見てから、受け入れます。
 
-`watasu/` が開けば、入れています。
+`kyouyuu/` が開けば、入れています。
 
 == 4. 人を止める
 
-鍵のファイルを消せば、その人は入れなくなります。グループからも外し、名前を消します。
+鍵のファイルを消すと、新しくは入れなくなります。つながったままの接続は切れないので、続けて切ります。その後、
+グループから外し、名前を消します。開発者の ID(link:../../ninshou/[開発者の ID])で人を止めるときも、この手順を打ちます。
 
 [source,bash]
 ----
 sudo rm /etc/ssh/kyouyuu/<名前>
+sudo pkill -KILL -u <名前>
 sudo deluser <名前> kyouyuu
+----
+
+`soshiki` に入れていた人は、そこからも外します。その人だけのフォルダーがあれば、中を確かめてから片付けます。
+
+[source,bash]
+----
 sudo deluser <名前> soshiki
+----
+
+最後に、名前を消します。
+
+[source,bash]
+----
 sudo deluser <名前>
 ----
 
-1 台の機械を無くしたときは、`/etc/ssh/kyouyuu/<名前>` から、その機械の鍵の行だけを消します。
+1 台の機械をなくしたときは、`/etc/ssh/kyouyuu/<名前>` から、その機械の鍵の行だけを消し、`pkill` で接続を切ります。
 
-== 5. 入った人を見る
+== 5. 毎日見る
 
 [source,bash]
 ----
 sudo journalctl -u ssh --since today | grep 'Accepted publickey'
+sudo journalctl --since today | grep -E 'remove name|rename old'
+df -h /srv
 ----
 
-入った人の名前と、使った鍵の指紋が出ます。知らない名前や、無くしたはずの機械の鍵が無いかを見ます。
+1 行目は、入った人の名前と、使った鍵の指紋です。知らない名前や、なくしたはずの機械の鍵が無いかを見ます。2 行目は、
+消した物と名前を替えた物です。3 行目で、盤の残りを見ます。
 
 == 出典
 
 * OpenSSH「sshd_config(5)」(`Match` の `LocalPort` と `Group`、`ChrootDirectory` は root の物でほかの人が書けない
-  こと、`RefuseConnection`)、「sftp-server(8)」(`-u` と `-d`)。Debian 13 の OpenSSH 10.0p2 の man で、2026-12-08 に
+  こと、`RefuseConnection`、`PerSourceMaxStartups` の既定は無し、`PermitUserRC`)、「sftp-server(8)」(`-l`、`-u`、`-d`。
+  閉じ込めた中で記録を出すには、中に記録の口が要ることがある)。Debian 13 の OpenSSH 10.0p2 の man で、2026-12-08 に
   確かめた。設定は、同じ版の `sshd -t` と `sshd -T` で、2022 では閉じ込め、22 では `kyouyuu` の人を断ることを確かめた
 * FileZilla Wiki「Howto」(SFTP の「Key file」のログオンの種類。OpenSSH の形の鍵を使え、合言葉を聞く)
   https://wiki.filezilla-project.org/Howto (2026-12-08 に確かめた)

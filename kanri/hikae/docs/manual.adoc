@@ -19,6 +19,7 @@ sudo mkdir -p /srv/hikae
 echo 'LABEL=hikae /srv/hikae ext4 noatime,nofail,x-systemd.device-timeout=10s 0 2' | sudo tee -a /etc/fstab
 sudo mount /srv/hikae
 sudo mkdir /srv/hikae/rsnapshot
+sudo chmod 700 /srv/hikae/rsnapshot
 ----
 
 === 1.2 rsnapshot と、aiai のファイルを置く
@@ -29,6 +30,8 @@ aiai のリポジトリを控えの機械に写し(`git clone https://github.com
 ----
 sudo apt install rsnapshot
 sudo cp kanri/hikae/rsnapshot.conf /etc/rsnapshot.conf
+sudo install -d -m 755 /etc/hikae
+sudo cp kanri/hikae/ssh_config /etc/hikae/ssh_config
 sudo install -m 755 kanri/hikae/kurabe.py /usr/local/sbin/hikae-kurabe
 sudo cp kanri/hikae/hikae-*.service kanri/hikae/hikae-*.timer /etc/systemd/system/
 sudo systemctl daemon-reload
@@ -44,13 +47,32 @@ printf '#!/bin/sh\n{ echo "$1"; cat; } | logger -t hikae-shirase\n' | sudo tee /
 sudo chmod 755 /usr/local/sbin/hikae-shirase
 ----
 
-=== 1.4 deb2 を読めるかを試す
+=== 1.4 写す物ごとの鍵を作り、試す
 
-鍵 `/root/.ssh/backup_p384` と、deb2 の側の縛り(設計書の 3)は、もうあります。
+写す物(`utsusu.txt` の 1 行)ごとに、鍵を 1 つ作ります。鍵の名前は `ssh_config` の `Host` と同じです。今は、
+`hikae-deb2-var-vmail`(メールの箱)と `hikae-deb2-srv-sftp`(ファイルの共有)の 2 つです。
 
 [source,bash]
 ----
-sudo rsync -e 'ssh -i /root/.ssh/backup_p384 -o IdentitiesOnly=yes' --list-only root@192.168.100.3:/var/vmail/
+sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/hikae-deb2-var-vmail
+sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/hikae-deb2-srv-sftp
+sudo cat /root/.ssh/hikae-deb2-var-vmail.pub /root/.ssh/hikae-deb2-srv-sftp.pub
+----
+
+deb2 で、root の `authorized_keys` に、鍵ごとに 1 行を書きます。行の形は、`python3 kanri/hikae/tsukuru.py` が出します。
+1 本の鍵で読めるのは、その 1 つのフォルダーだけです。
+
+----
+command="/usr/bin/rrsync -ro /var/vmail",restrict,from="<控えの機械の番地>" <hikae-deb2-var-vmail.pub の中身>
+command="/usr/bin/rrsync -ro /srv/sftp",restrict,from="<控えの機械の番地>" <hikae-deb2-srv-sftp.pub の中身>
+----
+
+控えの機械に戻って、読めるかを試します。rrsync は、縛ったフォルダーを `/` として見せます。
+
+[source,bash]
+----
+sudo rsync -e 'ssh -F /etc/hikae/ssh_config' --list-only root@hikae-deb2-var-vmail:/
+sudo rsync -e 'ssh -F /etc/hikae/ssh_config' --list-only root@hikae-deb2-srv-sftp:/
 ----
 
 `Host key verification failed` と出たら、deb2 の画面で `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` を打って
@@ -106,19 +128,24 @@ sudo journalctl -t hikae-shirase --since yesterday --no-pager
 
 === 3.1 控えの機械で、戻す物をまとめる
 
-1 人の箱を戻すときは、最後の `vmail` を `vmail/aiseed.dev/<名前>` に替えます。
+全員のメールが入るので、まとめたファイルは、本人だけが読めるフォルダーに、本人だけが読める形で作ります。`/tmp` は
+メモリの上にあることがあり、大きな箱は入り切らないので使いません。1 人の箱を戻すときは、最後の `vmail` を
+`vmail/aiseed.dev/<名前>` に替えます。
 
 [source,bash]
 ----
-sudo tar -C /srv/hikae/rsnapshot/daily.0/deb2/var --numeric-owner -cpf /tmp/vmail.tar vmail
-sudo chown niji /tmp/vmail.tar
+install -d -m 700 ~/modosu
+sudo sh -c 'umask 077; tar -C /srv/hikae/rsnapshot/daily.0/deb2/var --numeric-owner -cpf ~niji/modosu/vmail.tar vmail'
+sudo chown niji ~/modosu/vmail.tar
 ----
 
 === 3.2 MacBook Pro で、deb2 に運ぶ
 
+deb2 にも、先に `install -d -m 700 ~/modosu` で、本人だけが入れるフォルダーを作っておきます。
+
 [source,bash]
 ----
-scp -3 niji@192.168.100.4:/tmp/vmail.tar niji@192.168.100.3:/tmp/vmail.tar
+scp -3 niji@192.168.100.4:modosu/vmail.tar niji@192.168.100.3:modosu/vmail.tar
 ----
 
 === 3.3 deb2 で、箱に戻す
@@ -128,20 +155,47 @@ scp -3 niji@192.168.100.4:/tmp/vmail.tar niji@192.168.100.3:/tmp/vmail.tar
 [source,bash]
 ----
 sudo systemctl stop postfix dovecot
-sudo tar -C /var --numeric-owner -xpf /tmp/vmail.tar
+sudo tar -C /var --numeric-owner -xpf ~/modosu/vmail.tar
 sudo chown -R vmail:vmail /var/vmail
 sudo systemctl start dovecot postfix
 sudo doveadm force-resync -A '*'
-rm /tmp/vmail.tar
+rm ~/modosu/vmail.tar
 ----
 
-最後に、控えの機械の `/tmp/vmail.tar` も消します(`sudo rm /tmp/vmail.tar`)。メールのアプリで、戻したメールが
-見えることを確かめます。
+最後に、控えの機械の `~/modosu/vmail.tar` も消します。メールのアプリで、戻したメールが見えることを確かめます。
+
+ファイルの共有(`/srv/sftp`)を戻すときも、同じ形で、`deb2/srv` の中の `sftp` をまとめ、deb2 の `/srv` に戻します。
+1 つのフォルダーだけなら、最後の `sftp` を `sftp/kyouyuu/<ファイルの道>` のように替えます。戻した後、持ち主とグループが
+元のとおりかを `ls -l` で見ます。
 
 == 4. 設定を替える
 
 写す物を替えるときは、`kanri/hikae/utsusu.txt` を直し、`python3 kanri/hikae/tsukuru.py` で `rsnapshot.conf` を
 作り直します。データベースは、書いている途中に写すと壊れるので、持ち主が 3 時より前に書き出したフォルダーを写します。
 
-`kanri/hikae/` のファイルを aiai で直してコミットし、控えの機械で `git pull` してから、1.2 の `cp` と `install` と
-`daemon-reload` を打ち直します。`rsnapshot.conf` を替えたら、`sudo rsnapshot configtest` を通します。
+`kanri/hikae/` のファイルを aiai で直してコミットし、控えの機械で取り込みます。控えの機械の root は deb2 を読む鍵を
+持つので、取り込む前に、何が替わるかを読みます。
+
+[source,bash]
+----
+git fetch
+git log -p HEAD..origin/main -- kanri/hikae
+git merge --ff-only origin/main
+----
+
+その後、1.2 の `cp` と `install` と `daemon-reload` を打ち直します。`rsnapshot.conf` を替えたら、
+`sudo rsnapshot configtest` を通します。写す物を足したときは、1.4 の形で、その物の鍵を作り、deb2 に行を書きます。
+
+== 5. 1 本の鍵から、写す物ごとの鍵に替える(2026-12-08)
+
+2026-12-08 より前に入れた控えの機械は、deb2 の全部を読める 1 本の鍵(`/root/.ssh/backup_p384`、`rrsync -ro /`)を
+使っています。写す物ごとの鍵に替えると、1 本の鍵が漏れても、読めるのはそのフォルダーだけになります。写しの置き場の
+形(`daily.0/deb2/var/vmail/`)は替わりません。
+
+. 4 の形で取り込み、1.2 の `cp` と `install` を打ち直します(`ssh_config` が増えます)。
+. 1.4 の形で、鍵を 2 つ作り、deb2 の root の `authorized_keys` に 2 行を書き、2 つの `--list-only` で読めることを
+  確かめます。
+. `sudo rsnapshot configtest` と `sudo rsnapshot -t daily` を通し、`sudo systemctl start hikae-daily.service` で 1 回写して、
+  `sudo hikae-kurabe` が「すべて合っています」と出すことを見ます。
+. deb2 の `authorized_keys` から、`rrsync -ro /` の古い行を消し、控えの機械の `/root/.ssh/backup_p384` と `.pub` を消します。
+

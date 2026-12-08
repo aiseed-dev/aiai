@@ -1,0 +1,13 @@
+# 控えの機械の /etc/hikae/ssh_config。utsusu.txt から tsukuru.py が作る。手で直さない
+
+Host hikae-deb2-var-vmail
+    HostName 192.168.100.3
+    User root
+    IdentityFile /root/.ssh/hikae-deb2-var-vmail
+    IdentitiesOnly yes
+
+Host hikae-deb2-srv-sftp
+    HostName 192.168.100.3
+    User root
+    IdentityFile /root/.ssh/hikae-deb2-srv-sftp
+    IdentitiesOnly yes

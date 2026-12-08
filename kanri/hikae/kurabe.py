@@ -4,7 +4,8 @@
 snapshot of rsnapshot with the machines it came from, reading the machines
 only (rsync --checksum, dry run, through the same read-only key). A file
 that differs and was changed on the machine after the snapshot is fine;
-one that differs and was not is a problem. Run monthly. Only the standard
+one that differs and was not is a problem, and so is
+one missing from the snapshot although it is older than it (unless it was only renamed), and an empty snapshot. Run monthly. Only the standard
 library and rsync are used.
 
     python3 kurabe.py [/etc/rsnapshot.conf]
@@ -34,6 +35,18 @@ def read_conf(path):
     return conf, excludes, backups
 
 
+def key(name):
+    """The file name without its folder and Maildir flags, so a mail moved from new/ to cur/ or marked read is the same."""
+    return os.path.basename(name).split(":2,")[0]
+
+
+def has_files(path):
+    for _, _, files in os.walk(path):
+        if files:
+            return True
+    return False
+
+
 def main():
     conf, excludes, backups = read_conf(sys.argv[1] if len(sys.argv) > 1 else "/etc/rsnapshot.conf")
     snap = os.path.join(conf["snapshot_root"], "daily.0")
@@ -54,18 +67,31 @@ def main():
             bad += 1
             print(f"NG {src}: 比べられません(rsync {r.returncode}) {r.stdout.strip()[-300:]}")
             continue
-        wrong, later = [], 0
-        for line in r.stdout.splitlines():
-            flags, mtime, name = (line.split("|", 2) + ["", ""])[:3]
+        wrong, missing, later, gone = [], [], 0, set()
+        lines = [(line.split("|", 2) + ["", ""])[:3] for line in r.stdout.splitlines()]
+        for flags, _, name in lines:
+            if flags.startswith("*deleting"):
+                gone.add(key(name))
+        for flags, mtime, name in lines:
             if not flags.startswith(">f"):
                 continue
-            if mtime >= since or "+++++++++" in flags:
+            if mtime >= since:
                 later += 1
-            else:
+            elif "+++++++++" not in flags:
                 wrong.append(name)
-        if wrong:
+            elif key(name) in gone:
+                later += 1  # renamed after the snapshot (a Maildir file read or moved)
+            else:
+                missing.append(name)
+        if not has_files(os.path.join(snap, dst)):
             bad += 1
-            print(f"NG {src}: 控えが元と違うファイル {len(wrong)}: {', '.join(wrong[:20])}")
+            print(f"NG {src}: 控えが空です")
+        elif wrong or missing:
+            bad += 1
+            if missing:
+                print(f"NG {src}: 控えに無い、控えより古いファイル {len(missing)}: {', '.join(missing[:20])}")
+            if wrong:
+                print(f"NG {src}: 控えが元と違うファイル {len(wrong)}: {', '.join(wrong[:20])}")
         else:
             print(f"OK {src}(控えの後に替わった物 {later})")
     print(f"daily.0({since})と元を比べました。{'NG ' + str(bad) if bad else 'すべて合っています'}")
