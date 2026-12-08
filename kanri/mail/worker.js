@@ -3,10 +3,20 @@
 // In the Cloudflare dashboard, set two variables on the Worker:
 //   INBOUND_URL   = https://mail-in.aiseed.dev/inbound
 //   INBOUND_TOKEN = the same value as /etc/mail-inbound/token on deb2 (as an encrypted secret)
+// and, optionally, a third one:
+//   ALIASES = JSON, local part -> address, e.g. {"postmaster":"<name>@aiseed.dev","abuse":"<name>@aiseed.dev"}
+//   Mail from outside never passes Postfix, so Postfix's virtual aliases do not apply to it; this table does.
 // Only the receiver's response header X-Mail-Inbound is looked at.
 //   delivered -> done. unknown-recipient, rejected -> refuse the sender permanently.
 //   anything else (no header, wrong path, deb2 down) -> throw.
 //   Cloudflare then gives the sending server a temporary refusal (4xx), and it tries again.
+
+function recipient(to, env) {
+  const aliases = env.ALIASES ? JSON.parse(env.ALIASES) : {};
+  const at = to.lastIndexOf("@");
+  const local = to.slice(0, at).toLowerCase();
+  return Object.hasOwn(aliases, local) ? aliases[local] : to;
+}
 
 export default {
   async email(message, env) {
@@ -18,7 +28,7 @@ export default {
         "Authorization": `Bearer ${env.INBOUND_TOKEN}`,
         "Content-Type": "message/rfc822",
         "X-Mail-From": message.from,
-        "X-Rcpt-To": message.to,
+        "X-Rcpt-To": recipient(message.to, env),
       },
       body: readable,
     });

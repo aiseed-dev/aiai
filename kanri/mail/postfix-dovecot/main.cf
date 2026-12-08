@@ -12,7 +12,9 @@ mynetworks = 127.0.0.0/8
 inet_interfaces = all
 inet_protocols = ipv4
 
-# The mailboxes of aiseed.dev are in Dovecot (LMTP). postmaster, root and abuse are aliases (virtual).
+# The mailboxes of aiseed.dev are in Dovecot (LMTP). postmaster, root and abuse are aliases (virtual)
+# for mail that passes Postfix (sent from our machines, or made on deb2). Mail from outside does not pass
+# Postfix; the Worker's ALIASES does the same for it.
 virtual_mailbox_domains = aiseed.dev
 virtual_transport = lmtp:inet:127.0.0.1:24
 virtual_alias_maps = hash:/etc/postfix/virtual
@@ -36,6 +38,8 @@ smtpd_tls_protocols = >=TLSv1.2
 smtpd_sasl_type = dovecot
 smtpd_sasl_path = private/auth
 smtpd_sasl_auth_enable = no
+# Port 465 is open to the outside: at most 30 AUTH commands a minute from one client (anvil, Postfix 3.1+)
+smtpd_client_auth_rate_limit = 30
 # An authenticated user may send only from their own address
 smtpd_sender_login_maps = hash:/etc/postfix/sender_login
 smtpd_relay_restrictions = permit_sasl_authenticated, reject

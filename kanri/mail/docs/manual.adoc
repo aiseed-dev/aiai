@@ -1,5 +1,5 @@
 = aiseed.dev のメールサーバー マニュアル
-:日付: 2026-12-07
+:日付: 2026-12-08
 :toc:
 :toc-title: 目次
 
@@ -130,7 +130,9 @@ sudo postmap /etc/postfix/sender_login; }
 === 4.3 止める
 
 `/etc/dovecot/users` と `/etc/postfix/sender_login` から、その行を消し、`sudo postmap /etc/postfix/sender_login` を
-打ちます。箱(`/var/vmail/aiseed.dev/<名前>/`)は、消さずに置きます。その名前宛てのメールは、断られるようになります。
+打ちます。つながったままのメールのアプリは、それでは切れないので、`sudo doveadm kick taro@aiseed.dev` で切ります。
+箱(`/var/vmail/aiseed.dev/<名前>/`)は、消さずに置きます。その名前宛てのメールは、断られるようになります。代表に回す
+ときは、Worker の変数 `ALIASES` に、その名前の行を足します。
 
 == 5. 名前の記録
 
@@ -146,6 +148,18 @@ dig +short TXT _dmarc.aiseed.dev @1.1.1.1
 SPF に `ip4:<家の固定の番地>` があること。DKIM は、deb2 で `sudo opendkim-testkey -d aiseed.dev -s deb2 -vvv` が
 `key OK` を出すこと。
 
+=== 5.1 DMARC を `p=reject` に上げる
+
+ほかの人にアカウントを渡す前に、上げます(設計書の「名前の記録」)。
+
+. postmaster@ が届くように、Worker の変数 `ALIASES` を置きます。
+. メールのアプリから、Gmail のアドレスに 1 通送ります。Gmail で、そのメールの「メッセージのソースを
+  表示」を開き、SPF、DKIM、DMARC の 3 つが `PASS` で、DKIM が `aiseed.dev` の物であることを見ます。
+. aiseed.dev の名前で、Google(前のメールのサービス)から送っている物が無いことを確かめ、Cloudflare の DNS で、SPF の
+  `include:_spf.google.com` を外します。
+. Cloudflare の DNS で、`_dmarc` を `v=DMARC1; p=reject` に替えます。
+. 上の `dig` で、新しい値が見えることを確かめ、もう一度 Gmail に送って届くことを見ます。
+
 == 6. 証明書
 
 2 つとも、certbot の timer が、自分で取り直します。
@@ -158,7 +172,7 @@ SPF に `ip4:<家の固定の番地>` があること。DKIM は、deb2 で `sud
 `sudo journalctl -u certbot` を見ます。certbot のトークン(`/etc/letsencrypt/cloudflare.ini`)が取り消されていると、
 取れません。
 
-== 7. 壊れたとき
+== 7. 壊れたとき、入られたとき
 
 箱は `/var/vmail` です。1 通が 1 つのファイルなので、写しを、そのまま戻せます。写しは、控えの機械が夜ごとに取りに
 行きます。戻し方は、link:../../hikae/docs/manual.adoc[メールの控えのマニュアル] の「3. 戻す」です。
@@ -170,6 +184,15 @@ DKIM の鍵(`/etc/opendkim/keys`)と、利用者のパスワード(`/etc/dovecot
 . DKIM の鍵を作り直し、Cloudflare の `deb2._domainkey` を新しい値に替える。
 . 利用者のパスワードを、上の「4.2 足す」で作り直し、メールのアプリに入れ直す。
 . 箱を、写しから `/var/vmail` に戻し、`sudo chown -R vmail:vmail /var/vmail` を打つ。
+
+入られたときも、直して使い続けるのではなく、同じ順で作り直します。入った人が何を置いたかは、全部は分からないため
+です。違うのは、次の 3 つです。
+
+* 戻す写しは、入られた日より前の物(`daily.N` か `weekly.N`)にします。控えの機械は deb2 から届かないので、写しは
+  消されていません。
+* 秘密の値を全部作り直します。DKIM の鍵と利用者のパスワードのほかに、受け口の合言葉(Worker と deb2 の両方)、
+  Cloudflare の API トークン(Cloudflare で古い物を取り消す)、証明書(certbot で取り直す)。
+* Cloudflare の DNS の記録が書き替えられていないかを、5 の `dig` で見ます。
 
 == 8. 家の外から読む(993 と 465 を開ける)
 

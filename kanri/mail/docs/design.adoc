@@ -1,5 +1,5 @@
 = aiseed.dev のメールサーバー 設計書
-:日付: 2026-12-07
+:日付: 2026-12-08
 :対象: kanri/mail/ の postfix-dovecot/、mail-inbound、mail-inbound.service、worker.js、docs/manual.adoc
 :toc:
 :toc-title: 目次
@@ -11,6 +11,11 @@ Gmail のような、一つの会社のサービスだけに頼らないため�
 (SMTP と IMAP)で動きます。メールは deb2 の箱にあり、アドレスは aiseed.dev の物なので、決まりや料金が変わっても、
 ほかの所へ移れます。OS の Debian も、一つの会社の製品ではなく、皆で作っている物なので、同じ訳で選びました。
 Postfix、Dovecot、OpenDKIM、certbot は、どれも Debian から入り、セキュリティの更新も同じ道で届きます。
+
+外に開けたメールサーバーが、決して入られないとは言えません。そこで、入られないことだけを目指すのではなく、入られても
+すぐに元に戻せることを目指します。設定はこのリポジトリにあり、部品は Debian から入れ直せます。箱は、deb2 から
+届かない控えの機械が夜ごとに取りに行くので、deb2 に入った人にも消せません。秘密の値(DKIM の鍵、パスワード、受け口の
+合言葉、Cloudflare のトークン)は、どれも作り直せる物にしてあります。戻す順は、運用マニュアルの 7 にあります。
 
 == 形
 
@@ -27,6 +32,8 @@ Postfix、Dovecot、OpenDKIM、certbot は、どれも Debian から入り、セ
   DMARC の決まりで断る物を、そこで断ります。通った物を、Worker(`worker.js`)が、Web のサイトと同じ 443 の道で、
   deb2 の受け口(`mail-inbound`)に渡します。受け口は、Dovecot に LMTP で渡します。
 * *家に、25 番の口を開けません。* 家の番地も、MX に出しません。
+* *postmaster@、abuse@ などの別名は、Worker が宛先を書き替えます。* 外からのメールは Postfix を通らないので、
+  Postfix の `virtual` は効きません。Worker の変数 `ALIASES` に、別名と、届ける先を置きます。
 * *deb2 が止まっていても、メールを失いません。* 受け口に渡せないとき、Worker は失敗にし、Cloudflare は送る側に
   一時の断り(4xx)を返します。送る側が、送り直します。Cloudflare は、メールを溜めません。
 * *送るのは、deb2 から直接です。* 2026-12-02 に、家の機械から、Gmail、Outlook、Yahoo! JAPAN、iCloud、docomo の
@@ -131,14 +138,18 @@ MX を元に戻します。
 
 * *Dovecot*(`dovecot.conf`): 箱は `/var/vmail/aiseed.dev/<名前>/Maildir`(持ち主 vmail)。利用者は `/etc/dovecot/users`
   だけ(パスワードは ARGON2ID)。口は 993(IMAP)と `127.0.0.1:24`(LMTP。受け口だけが使う)。143 番は開けない。
-  無い宛先は、LMTP が断る。
+  無い宛先は、LMTP が断る。箱の大きさは 1 人 15 GB まで(Gmail の無償の容量と同じ。外から送り続けて盤を埋められない
+  ように)。越えると LMTP が断り、受け口が送り主に返す。この quota の行は、2026-12-08 に Dovecot 2.4 の説明書から書いた
+  物で、入れるときに `doveconf -n` で確かめる。
 * *Postfix*(`main.cf`、`master-cf.sh`、`sender_login.example`、`virtual.example`): deb2 の中の `sendmail` の
-  コマンドは root だけ(`authorized_submit_users = root`)。postmaster、root、abuse は `<名前>@aiseed.dev` へ。外から受ける
-  25 番は閉じる。手元の機械からの送信は 465 番(TLS と、Dovecot での認証)。認証した人は、自分のアドレスでだけ
+  コマンドは root だけ(`authorized_submit_users = root`)。postmaster、root、abuse は `<名前>@aiseed.dev` へ(Postfix を
+  通るメールだけ。外からのメールは Worker の `ALIASES`)。外から受ける 25 番は閉じる。手元の機械からの送信は 465 番(TLS と、Dovecot での認証)。認証した人は、自分のアドレスでだけ
   送れる。送るのは IPv4 だけ(`inet_protocols = ipv4`)で、相手の MX へ直接。名乗る名前(`smtp_helo_name`)は、家の
   固定の番地の逆引きの名前 `<家の固定の番地の逆引きの名前>`(正引きと揃っている物)。aiseed.dev 宛ては、Dovecot の
   LMTP へ。`sender_login.example` と `virtual.example` は、`.example` を外して `/etc/postfix/` に置き、`postmap` を
-  打ちます。
+  打ちます。465 番の認証は、1 つの相手から 1 分に 30 回まで(`smtpd_client_auth_rate_limit`)。縛るのは封筒の送り主
+  だけで、ヘッダーの差出人(From)は縛りません。今は箱が 2 つともあなたの物なので害はありません。ほかの人にアカウントを
+  渡す前に、差出人も縛るかを決めます。
 * *OpenDKIM*(`opendkim.conf`): 送るメールに `d=aiseed.dev; s=deb2` の署名を付ける。鍵は deb2 で作り、公開の鍵を
   Cloudflare の `deb2._domainkey` に置く。OpenDKIM が止まっているとき、Postfix は送らずに待つ
   (`milter_default_action = tempfail`)。
@@ -149,7 +160,9 @@ MX を元に戻します。
 
 `mail-inbound`(Python。標準ライブラリだけ)を `/usr/local/sbin/mail-inbound` に、`mail-inbound.service` を
 `/etc/systemd/system/` に置きます。待つのは `127.0.0.1:8025` だけです。動かす利用者は `mail-inbound` です。合言葉は、
-systemd が `/etc/mail-inbound/token` から渡します。宛先と送り主は、ログに書きません。
+systemd が `/etc/mail-inbound/token` から渡します。宛先と送り主は、ログに書きません。同時に読み込むのは 4 通までで
+(`MAX_AT_ONCE`)、越えた分には 503 を返し、Cloudflare が後で送り直させます。メモリは 512 MB まで(`MemoryMax`)に
+しています。偽の LMTP を相手に、25 MiB を同時に 8 通送って、一番多い時で 320 MB でした(2026-12-08)。
 
 結果は、返事のヘッダー `X-Mail-Inbound` で返し、Worker はこのヘッダーだけを見ます。
 
@@ -164,14 +177,15 @@ systemd が `/etc/mail-inbound/token` から渡します。宛先と送り主は
 試しました。
 
 Caddy には、`/etc/caddy/sites/mail-in.caddy` に次のブロックを置き、Caddyfile から `import /etc/caddy/sites/*.caddy`
-で読みます。
+で読みます。`max_size` は、受け口の上限(26 MiB)より大きくし、大きすぎるメールは受け口が永久の断りで返す
+ようにします。Caddy の `MB` は 1000 × 1000 バイトなので、`MiB` で書きます。
 
 ----
 mail-in.aiseed.dev {
 	tls /etc/caddy/certs/mail-in.pem /etc/caddy/certs/mail-in.key
 	header -Server
 	request_body {
-		max_size 26MB
+		max_size 27MiB
 	}
 	handle /inbound {
 		reverse_proxy 127.0.0.1:8025
@@ -192,8 +206,10 @@ Dovecot と Postfix に、管理の画面はありません。
 
 === 3. Worker(Cloudflare)
 
-`worker.js` を、Cloudflare の画面で Worker(名前は `mail-in`)として作ります。変数は 2 つです: `INBOUND_URL`
-(`https://mail-in.aiseed.dev/inbound`)と、`INBOUND_TOKEN`(受け口の合言葉。暗号化にする)。
+`worker.js` を、Cloudflare の画面で Worker(名前は `mail-in`)として作ります。変数は 3 つです: `INBOUND_URL`
+(`https://mail-in.aiseed.dev/inbound`)、`INBOUND_TOKEN`(受け口の合言葉。暗号化にする)、`ALIASES`(別名の表。
+`{"postmaster":"<名前>@aiseed.dev","abuse":"<名前>@aiseed.dev","root":"<名前>@aiseed.dev"}` の形。止めた人の
+宛先を代表に回すときも、ここに足す)。
 
 Worker が例外を投げると、Cloudflare は送る側に一時の断り(4xx)を返し、`setReject` を呼ぶと、永久の断り(5xx)を
 返します。
@@ -206,7 +222,15 @@ Worker が例外を投げると、Cloudflare は送る側に一時の断り(4xx)
   Email Routing を入れると Cloudflare が足す物で、置いたままにします。前のメールのサービスを使っている間は、その
   `include`(Google Workspace なら `include:_spf.google.com`)も置きます。
 * *DMARC:* 初めは `v=DMARC1; p=none` にします(報告の宛先 `rua` は付けません。付けると、相手の会社ごとに毎日、
-  集計の報告が箱に届きます)。落ち着いたら、`p=quarantine` に上げます。
+  集計の報告が箱に届きます)。`p=none` の間は、aiseed.dev を名乗る偽のメールも、外から箱に入ります。そこで、ほかの
+  人にアカウントを渡す前に、次の順で `p=reject` に上げます(運用マニュアルの 5.1)。
+  . deb2 から Gmail に送り、SPF、DKIM、DMARC が通ることを見る。
+  . Google から aiseed.dev の名前で送っている物が無ければ、SPF から `include:_spf.google.com` を外す。
+  . `p=reject` に上げる。
++
+`p=quarantine` は挟みません。Cloudflare の説明書は、DMARC の決まりで受けられない物を断ると書いていますが、quarantine の
+物をどう扱うかは書いていません。aiseed.dev を名乗って送る所は deb2 だけなので、1 で通ることを確かめてから上げれば、
+正しいメールが断られる恐れは小さいです。
 
 == 元
 
@@ -224,3 +248,12 @@ Worker が例外を投げると、Cloudflare は送る側に一時の断り(4xx)
   python3-certbot-dns-cloudflare 4.0.0-1(https://packages.debian.org/trixie/python3-certbot-dns-cloudflare)
 
 どれも 2026-12-07 に確かめました。
+
+* Dovecot「Quota Plugin」(2.4 の書き方。`quota_storage_size`、勧めるのは `count`)
+  https://doc.dovecot.org/main/core/plugins/quota.html
+* Postfix「postconf(5)」(`smtpd_client_auth_rate_limit`。1 つの相手が決めた時間に送れる AUTH の数。Postfix 3.1 から)
+  https://www.postfix.org/postconf.5.html
+* Caddy「request_body」(`max_size` は go-humanize の大きさの書き方を受ける)
+  https://caddyserver.com/docs/caddyfile/directives/request_body
+
+この 3 つは 2026-12-08 に確かめました。

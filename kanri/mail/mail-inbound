@@ -17,12 +17,15 @@ import hmac
 import os
 import smtplib
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LISTEN = ("127.0.0.1", int(os.environ.get("LISTEN_PORT", "8025")))
 LMTP = ("127.0.0.1", int(os.environ.get("LMTP_PORT", "24")))  # changed only for tests
 MAX_BYTES = 26 * 1024 * 1024  # Cloudflare takes up to 25 MiB
 BAD_CHARS = set(" <>\t\r\n\x00")
+# At most this many mails are read into memory at once; the rest get 503 and Cloudflare has them sent again later.
+SLOTS = threading.BoundedSemaphore(int(os.environ.get("MAX_AT_ONCE", "4")))
 
 with open(os.path.join(os.environ["CREDENTIALS_DIRECTORY"], "token")) as f:
     EXPECTED = ("Bearer " + f.read().strip()).encode()
@@ -65,6 +68,15 @@ class Handler(BaseHTTPRequestHandler):
         rcpt = address(self.headers.get("X-Rcpt-To", ""))
         if mail_from is None or not rcpt:
             return self.reply(400, "rejected")
+        if not SLOTS.acquire(blocking=False):
+            log("同時の数の上限で断った")
+            return self.reply(503, None)
+        try:
+            return self.read_and_hand_over(size, mail_from, rcpt)
+        finally:
+            SLOTS.release()
+
+    def read_and_hand_over(self, size, mail_from, rcpt):
         raw = self.rfile.read(size)
         if len(raw) != size:
             return self.reply(400, None)

@@ -16,6 +16,8 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 RestrictAddressFamilies=AF_INET AF_INET6
+# at most 4 mails of 26 MiB at once (MAX_AT_ONCE in mail-inbound), with room to spare
+MemoryMax=512M
 
 [Install]
 WantedBy=multi-user.target
