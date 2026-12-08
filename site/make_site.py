@@ -56,9 +56,10 @@ def join_lines(lines):
 URL = re.compile(r"https?://[^\s<>()、。」』）]+[^\s<>()、。」』）.,:;]")
 
 
-def inline(text):
-    """HTML of one line: code, bold, links and bare URLs; everything else escaped."""
-    keep = []
+def inline(text, keep=None):
+    """HTML of one line: code, bold, links and bare URLs; everything else escaped.
+    A link's label shares `keep`, so a code span in the label stays resolvable."""
+    keep = [] if keep is None else keep
 
     def hold(s):
         keep.append(s)
@@ -69,8 +70,8 @@ def inline(text):
     def link(m):
         label, href = m[1], m[2]
         if re.match(r"https?://", href):
-            return hold(f'<a href="{html.escape(href)}">{inline(label)}</a>')
-        return hold(inline(label))  # a file in the repository: shown as text
+            return hold(f'<a href="{html.escape(href)}">{inline(label, keep)}</a>')
+        return hold(inline(label, keep))  # a file in the repository: shown as text
 
     text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", link, text)
     text = URL.sub(lambda m: hold(f'<a href="{html.escape(m[0])}">{html.escape(m[0])}</a>'), text)
