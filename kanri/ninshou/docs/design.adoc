@@ -304,6 +304,10 @@ PocketBase の扱い: この仕組みでは使いません。自分で作るア�
    名前ごと(per-hostname)に入れ、Caddy の `client_auth`(`require_and_verify`)で、その証明書を出した相手だけを
    通します。Cloudflare が用意する共通の証明書(global)は、どのアカウントからでも同じなので使いません。名前ごとに
    するのは、メールの受け口(`mail-inbound`)のように Access の外にある名前を、巻き込まないためです。
+** 料金は、Zero Trust の無料の契約(Free)で足ります。無料は 50 人までで、それを超えると 1 人月 7 ドルの契約
+   (Pay-as-you-go)になります。AOP は、どの契約でも使えます。1 人は、初めて Access でサインインしたときから、外す
+   まで 1 つの席を使います。無料の契約では、Access の記録は 24 時間しか残らないので、誰がいつ入ったかは、
+   LemonLDAP::NG と Caddy の記録(deb2 の journal)で見ます。
 ** Access の設定は Cloudflare の画面にあり、リポジトリには入りません。作り直せるように、上の決まりをこの節に書いて
    おきます。Cloudflare をやめるときは、Access と AOP を外せば、中の形はそのまま動きます。
 * サインインの cookie と、パスキーの名前(RP ID)は、`id.aiseed.dev` だけにします。`aiseed.dev` 全体にすると、
@@ -443,8 +447,8 @@ deb2 の記録(journal)に書きます。
 |LemonLDAP::NG |サインインのセッション、OpenID Connect の作り直し用の token(オフラインのセッション)、登録した
 パスキーを消す。人を探す filter に `kaihatsu` を入れておき、消し漏れがあっても入れないようにする
 |Dovecot |`doveadm kick <アドレス>` で、つながったままのメールのアプリを切る
-|Cloudflare Access |Zero Trust の画面で、その人のセッションを取り消す(人ごとに取り消せる)。メールが止まるので、
-次の一時の番号は届かない
+|Cloudflare Access |Zero Trust の画面で、その人のセッションを取り消し(人ごとに取り消せる)、その人を外して席を
+空ける。外すだけでは入れなくならないので、取り消しが要る。メールが止まるので、次の一時の番号は届かない
 |Forgejo |管理の命令で、その人を止める。SSH の鍵とアクセス用の token は OpenID Connect を通らないので、止めた後に
 鍵と token で clone も push もできないことを、作る順の 8 で確かめる
 |ファイルの共有(SFTP) |link:../../kyouyuu/docs/manual.adoc[共有のマニュアル] の 4 の手順で、鍵を消し、接続を切る
@@ -530,7 +534,7 @@ deb2 <deb2 の番地> /var/backups/ninshou/
 . *Access を前に置く。* §7 の決まりで Access を入れ、per-hostname の AOP と Caddy の `client_auth` を入れます。
   Debian 13 の Caddy は 2.6.2 なので、`client_auth` の中の書き方(信じる証明書の指し方)は、その版の説明書で
   確かめます。入れたら、deb2 の番地へ直に、と、Access を通さない別の名前から、の 2 つの道で、要求が断られることを
-  確かめます。Zero Trust の無料の契約で、何人まで使えるかも、ここで Cloudflare の画面で確かめます。
+  確かめます。
 . *Dovecot に LDAP を足す(切り替え 1)。* passdb を「`ldap` の後に今の `passwd-file`」の 2 つにし、userdb を `ldap`
   だけにします。Dovecot は、前の passdb で合わなければ次を試します(`passdb_result_failure` の既定は `continue`)。
   userdb の中身(箱の場所)は今と同じで、全員が slapd にいるので、`doveadm user` で全員を確かめてから読み込み直します。
@@ -618,7 +622,10 @@ Dovecot の設定の差分、LemonLDAP::NG の設定の手順です。作った�
   パスワードの形 https://doc.dovecot.org/2.4.1/core/config/auth/schemes.html
 * ONLYOFFICE Docs の JWT https://api.onlyoffice.com/docs/docs-api/additional-api/signature/ 、Euro-Office https://github.com/Euro-Office
 * Forgejo のサインイン https://forgejo.org/docs/latest/user/authentication/ (検索の結果で確かめた)
-* Cloudflare Access(2026-12-08 に確かめた): 一時の番号 https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/
+* Cloudflare Access(2026-12-08 に確かめた): 料金 https://www.cloudflare.com/plans/zero-trust-services/ (Free は 50 人まで
+  0 ドル、記録は 24 時間まで。Pay-as-you-go は 1 人月 7 ドル、30 日まで)、席 https://developers.cloudflare.com/cloudflare-one/team-and-resources/users/seat-management/
+  (サインインで席を使い、外すまで持つ。外しても入れなくはならない)、AOP の契約 https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/
+  (Free から Enterprise まで使える)、一時の番号 https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/
   (10 分で切れる)、サインインの長さ https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/
   (既定 24 時間、15 分から 1 か月、人ごとに取り消せる)、Access の札を元で確かめる
   https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/ 、
