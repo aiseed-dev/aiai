@@ -1,0 +1,10 @@
+[Unit]
+Description=aiai: put the code of GitHub's main in place and restart the site
+# The AI may start this (and only this) through ai-readonly; what it installs is
+# what the owner pushed, so the AI cannot put code of its own on deb2.
+
+[Service]
+Type=oneshot
+User=aiai
+ExecStart=/usr/local/sbin/aiai-deploy
+ExecStartPost=+/usr/bin/systemctl restart aiai-site.service

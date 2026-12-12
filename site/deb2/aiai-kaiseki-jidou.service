@@ -1,0 +1,11 @@
+[Unit]
+Description=aiai: Gemini fixes the site a little from the record of how it is read (tools/kaiseki_jidou.py)
+After=aiai-kaiseki-matome.service
+
+[Service]
+Type=oneshot
+User=aiai
+Environment=AIAI_JIDOU=/home/aiai/aiai-server/jidou
+EnvironmentFile=/home/aiai/aiai-server/tameshi/secrets.env
+ExecStart=/usr/bin/python3 /home/aiai/aiai/tools/kaiseki_jidou.py --records /home/aiai/aiai-server/kaiseki --out /home/aiai/aiai-server/jidou --index /home/aiai/aiai/site/public/sagasu.json
+ExecStartPost=/usr/bin/python3 /home/aiai/aiai/site/make_site.py

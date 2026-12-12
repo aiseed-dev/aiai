@@ -1,0 +1,9 @@
+[Unit]
+Description=aiai: the day's record of attacks on this server (tools/kougeki.py)
+
+[Service]
+Type=oneshot
+# root, to read the logs of sshd and Caddy
+EnvironmentFile=/home/aiai/aiai-server/tameshi/secrets.env
+ExecStart=/usr/bin/python3 /home/aiai/aiai/tools/kougeki.py --out /home/aiai/aiai-server --ai gemini
+ExecStartPost=/bin/chown -R aiai:aiai /home/aiai/aiai-server

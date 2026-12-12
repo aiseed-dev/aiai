@@ -1,0 +1,20 @@
+# aiai on deb2 (/etc/caddy/sites/aiai.caddy): site/server.py on 127.0.0.1:8020, kaiseki on 8422.
+# Requests are logged so tools/kougeki.py can count probes; 5 files of 20 MB at most.
+aiai.aiseed.dev {
+	import cf
+	log {
+		output file /var/log/caddy/aiai-access.log {
+			roll_size 20mb
+			roll_keep 5
+		}
+	}
+	# kaiseki (analytics): not written to the access log, so no IP address is kept
+	handle /kaiseki/v1/* {
+		skip_log
+		uri strip_prefix /kaiseki
+		reverse_proxy 127.0.0.1:8422
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8020
+	}
+}

@@ -1,0 +1,9 @@
+[Unit]
+Description=aiai: count the day's attacks just after midnight, Japan time
+
+[Timer]
+OnCalendar=*-*-* 00:05:00 Asia/Tokyo
+Persistent=true
+
+[Install]
+WantedBy=timers.target

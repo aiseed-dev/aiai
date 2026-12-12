@@ -1,0 +1,14 @@
+[Unit]
+Description=aiai kaiseki (analytics receiver)
+After=network.target
+
+[Service]
+User=aiai
+Environment=KAISEKI_SITES=aiai.aiseed.dev
+Environment=KAISEKI_DB=/home/aiai/aiai-server/kaiseki/kaiseki.db
+# 8420 is taken on deb2 by analytics.aiseed.dev
+ExecStart=/usr/bin/python3 /home/aiai/aiai/kaiseki/server.py --port 8422
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -12,8 +12,8 @@ Only totals go into the summary, no ID of anyone. Standard library only.
     python3 tools/kaiseki_matome.py --db ~/aiai-server/kaiseki/kaiseki.db --site aiai.aiseed.dev \\
         --out ~/aiai-server/kaiseki [--day 2026-10-08] [--ai gemini]
 
-With --ai gemini, Gemini 3.8 Flash on Google Cloud (Vertex AI, with the
-machine's service account, so no key is kept) reads the day next to the
+With --ai gemini, Gemini 3.8 Flash (the free Gemini API with GOOGLE_API_KEY,
+or Vertex AI with the machine's service account on Google Cloud) reads the day next to the
 earlier days and writes a short note: what people were looking for, where
 they stopped reading, and which pages are missing. A page left more than
 once (switching tabs) sends more than one leave, and each counts.

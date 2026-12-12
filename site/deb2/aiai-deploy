@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Put the code of aiai's main on GitHub in /home/aiai/aiai (run by aiai-deploy.service as aiai).
+set -eu
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+curl -fsSL https://codeload.github.com/aiseed-dev/aiai/tar.gz/refs/heads/main | tar xz -C "$d" --strip-components=1
+rsync -a --delete "$d"/ /home/aiai/aiai/
+echo "aiai: put the main of GitHub in place"

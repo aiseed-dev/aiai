@@ -1,0 +1,9 @@
+[Unit]
+Description=aiai: fix the site from the record, just after the day is summed up, Japan time
+
+[Timer]
+OnCalendar=*-*-* 00:20:00 Asia/Tokyo
+Persistent=true
+
+[Install]
+WantedBy=timers.target

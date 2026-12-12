@@ -1,0 +1,18 @@
+# conda environment of aiai-site on deb2, the same as on the old VM (2026-12-12)
+name: aiai
+channels:
+  - conda-forge
+dependencies:
+  - python=3.14
+  - flet=1.0.1
+  - cryptography
+  - fastapi
+  - python-multipart
+  - uvicorn
+  - pyjwt
+  - websockets
+  - google-genai
+  - httpx
+  - pip
+  - pip:
+      - flet-web==1.0.1

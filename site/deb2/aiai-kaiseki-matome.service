@@ -1,0 +1,8 @@
+[Unit]
+Description=aiai: the day of how the site was read (tools/kaiseki_matome.py)
+
+[Service]
+Type=oneshot
+User=aiai
+EnvironmentFile=/home/aiai/aiai-server/tameshi/secrets.env
+ExecStart=/usr/bin/python3 /home/aiai/aiai/tools/kaiseki_matome.py --db /home/aiai/aiai-server/kaiseki/kaiseki.db --site aiai.aiseed.dev --out /home/aiai/aiai-server/kaiseki --ai gemini

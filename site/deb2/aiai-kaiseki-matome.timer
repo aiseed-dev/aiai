@@ -1,0 +1,9 @@
+[Unit]
+Description=aiai: sum up how the site was read, just after midnight, Japan time
+
+[Timer]
+OnCalendar=*-*-* 00:10:00 Asia/Tokyo
+Persistent=true
+
+[Install]
+WantedBy=timers.target

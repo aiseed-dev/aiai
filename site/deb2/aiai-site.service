@@ -1,0 +1,20 @@
+[Unit]
+Description=aiai site (top page and Flet app)
+After=network.target
+
+[Service]
+User=aiai
+WorkingDirectory=/home/aiai/aiai
+Environment=AIAI_SITE=https://aiai.aiseed.dev
+Environment=AIAI_JIDOU=/home/aiai/aiai-server/jidou
+Environment=AIAI_SAGASU=1
+Environment=AIAI_TAMESHI=1
+# GOOGLE_API_KEY (the free Gemini API) and the sign-in secrets; owner aiai, 600
+EnvironmentFile=/home/aiai/aiai-server/tameshi/secrets.env
+ExecStartPre=/home/aiai/miniforge3/envs/aiai/bin/python site/make_assets.py
+ExecStartPre=/home/aiai/miniforge3/envs/aiai/bin/python site/make_site.py
+ExecStart=/home/aiai/miniforge3/envs/aiai/bin/python site/server.py --host 127.0.0.1 --port 8020
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
