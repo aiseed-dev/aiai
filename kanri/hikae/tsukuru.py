@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Writes rsnapshot.conf and ssh_config from utsusu.txt, so the tab-separated
-file is never typed by hand. Lines of utsusu.txt: name address path [excluded path ...].
+file is never typed by hand. Lines of utsusu.txt: name address path [excluded path ...],
+and one line "houkoku name address" for the machine that receives the reports.
 
 Each line gets its own key and ssh host name (hikae-<name>-<path>). On the machine,
 that key is bound to `rrsync -ro <path>`, so it can read that folder only; rrsync
@@ -45,6 +46,15 @@ def main():
         for n, line in enumerate(f, 1):
             parts = line.split()
             if not parts or parts[0].startswith("#"):
+                continue
+            if parts[0] == "houkoku":
+                if len(parts) != 3:
+                    raise SystemExit(f"utsusu.txt {n} 行目: houkoku 機械の名前 番地 の形にしてください")
+                h = f"hikae-{parts[1]}-houkoku"
+                hosts += ["", f"Host {h}", f"    HostName {parts[2]}", "    User root",
+                          f"    IdentityFile /root/.ssh/{h}", "    IdentitiesOnly yes"]
+                keys.append(f'{parts[1]} の root の authorized_keys: command="/usr/local/sbin/hikae-mimamori uketoru",restrict,'
+                            f'from="<控えの機械の番地>" <控えの機械の /root/.ssh/{h}.pub の中身>')
                 continue
             if len(parts) < 3 or not all(p.startswith("/") for p in parts[2:]):
                 raise SystemExit(f"utsusu.txt {n} 行目: 機械の名前 番地 /写す道 [/外す道 ...] の形にしてください")

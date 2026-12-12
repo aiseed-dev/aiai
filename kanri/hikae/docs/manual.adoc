@@ -34,30 +34,47 @@ sudo install -d -m 755 /etc/hikae
 sudo cp kanri/hikae/ssh_config /etc/hikae/ssh_config
 sudo install -m 755 kanri/hikae/kurabe.py /usr/local/sbin/hikae-kurabe
 sudo install -m 755 kanri/hikae/nemuru /usr/local/sbin/hikae-nemuru
+sudo install -m 755 kanri/hikae/shirase /usr/local/sbin/hikae-shirase
 sudo cp kanri/hikae/hikae-*.service kanri/hikae/hikae-*.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 ----
 
-=== 1.3 知らせの命令を置く
+=== 1.3 deb2 に見張りを置く
 
-届け方が決まるまでは、記録に書くだけの命令にします。
+写せたかどうかは、deb2 の見張り(`hikae-mimamori`)が見て、困った時と毎週月曜にメールを出します(設計書の 8)。
+deb2 で打ちます。ファイルは GitHub の aiai から取ります。`<名前>@aiseed.dev` は、知らせを受ける人のアドレスに読み替えます。
 
 [source,bash]
 ----
-printf '#!/bin/sh\n{ echo "$1"; cat; } | logger -t hikae-shirase\n' | sudo tee /usr/local/sbin/hikae-shirase
-sudo chmod 755 /usr/local/sbin/hikae-shirase
+cd /tmp
+for f in mimamori.py hikae-mimamori.service hikae-mimamori.timer; do curl -fsSO https://raw.githubusercontent.com/aiseed-dev/aiai/main/kanri/hikae/$f; done
+sudo install -d -m 755 /etc/hikae
+echo '<名前>@aiseed.dev' | sudo tee /etc/hikae/ate
+sudo install -m 755 mimamori.py /usr/local/sbin/hikae-mimamori
+sudo install -m 644 hikae-mimamori.service hikae-mimamori.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now hikae-mimamori.timer
+----
+
+メールが届くかを試します。報告がまだ 1 つも無いので、「昨夜の写しがありません」が届けば、見張りは動いています。
+
+[source,bash]
+----
+sudo systemctl start hikae-mimamori.service
 ----
 
 === 1.4 写す物ごとの鍵を作り、試す
 
 写す物(`utsusu.txt` の 1 行)ごとに、鍵を 1 つ作ります。鍵の名前は `ssh_config` の `Host` と同じです。今は、
-`hikae-deb2-var-vmail`(メールの箱)と `hikae-deb2-srv-sftp`(ファイルの共有)の 2 つです。
+`hikae-deb2-var-vmail`(メールの箱)と `hikae-deb2-srv-sftp`(ファイルの共有)の 2 つです。ほかに、deb2 に報告を送る
+`hikae-deb2-houkoku` を 1 つ作ります。
 
 [source,bash]
 ----
 sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/hikae-deb2-var-vmail
 sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/hikae-deb2-srv-sftp
-sudo cat /root/.ssh/hikae-deb2-var-vmail.pub /root/.ssh/hikae-deb2-srv-sftp.pub
+sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/hikae-deb2-houkoku
+sudo cat /root/.ssh/hikae-deb2-var-vmail.pub /root/.ssh/hikae-deb2-srv-sftp.pub /root/.ssh/hikae-deb2-houkoku.pub
 ----
 
 deb2 で、root の `authorized_keys` に、鍵ごとに 1 行を書きます。行の形は、`python3 kanri/hikae/tsukuru.py` が出します。
@@ -66,6 +83,7 @@ deb2 で、root の `authorized_keys` に、鍵ごとに 1 行を書きます。
 ----
 command="/usr/bin/rrsync -ro /var/vmail",restrict,from="<控えの機械の番地>" <hikae-deb2-var-vmail.pub の中身>
 command="/usr/bin/rrsync -ro /srv/sftp",restrict,from="<控えの機械の番地>" <hikae-deb2-srv-sftp.pub の中身>
+command="/usr/local/sbin/hikae-mimamori uketoru",restrict,from="<控えの機械の番地>" <hikae-deb2-houkoku.pub の中身>
 ----
 
 控えの機械に戻って、読めるかを試します。rrsync は、縛ったフォルダーを `/` として見せます。
@@ -126,22 +144,23 @@ sudo systemctl enable --now hikae-nemuru.timer
 
 昼に作業するときは、電源のボタンで起動します。ログインしている間は、4:30 になっても切れません。
 
-== 2. 毎日見ること
+== 2. 知らせのメールが来たら
 
-知らせ(今は記録)を見ます。
+人が毎朝見に行く必要はありません。deb2 の見張りが、次のメールを出します。
 
-[source,bash]
-----
-sudo journalctl -t hikae-shirase --since yesterday --no-pager
-----
+* *毎週月曜の「週の報告」。* 困ったことが無くても届きます。届かない週は、deb2 の見張りが止まっています。deb2 で
+  `systemctl list-timers hikae-mimamori.timer` と `sudo journalctl -u hikae-mimamori -n 30 --no-pager` を見ます。
+* *「昨夜の写しがありません」。* 控えの機械が起きなかったか、止まっているか、deb2 に繋がりません。控えの機械の
+  電源を入れ、`systemctl list-timers 'hikae-*'` と `sudo journalctl -u hikae-daily -n 50 --no-pager` を見ます。
+  電源が入っていたのに起きなかった夜が続くときは、1.7 の目覚ましを試します。
+* *「hikae-daily が failed で終わりました」。* 本文の記録に `mountpoint` が出ていれば、HDD がつながっていません。
+  `sudo mount /srv/hikae` を試し、つながらなければ HDD を見ます。`ssh` や `rsync` の誤りが出ていれば、deb2 が
+  止まっているか、鍵の縛りが替わっています。1.4 の `--list-only` を打って確かめます。
+* *「hikae-kurabe が … で終わりました」。* 比べて NG が出ました。本文に名前の出たファイルを、写しと deb2 で
+  見比べます。
+* *「見張りが止まりました」。* 本文の誤りを読み、`mimamori.py` を直します。
 
-* `hikae-daily.service: success 0` が毎朝あれば、写せています。
-* 無い朝は、控えの機械が夜に起きなかったか、止まっているか、タイマーが動いていません。1.7 の目覚ましを試します。`systemctl list-timers 'hikae-*'` と、
-  `sudo journalctl -u hikae-daily -n 50 --no-pager` を見ます。
-* `failed` で、記録に `mountpoint` が出ていれば、HDD がつながっていません。`sudo mount /srv/hikae` を試し、
-  つながらなければ HDD を見ます。
-* `ssh` や `rsync` の誤りが出ていれば、deb2 が止まっているか、鍵の縛りが替わっています。1.4 を打って確かめます。
-* 月に 1 度の `hikae-kurabe.service` で NG が出たら、名前の出たファイルを、写しと deb2 で見比べます。
+控えの機械の上でも、報告は記録に残ります: `sudo journalctl -t hikae-shirase --since yesterday --no-pager`。
 
 == 3. 戻す
 

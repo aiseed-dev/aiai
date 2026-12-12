@@ -11,3 +11,9 @@ Host hikae-deb2-srv-sftp
     User root
     IdentityFile /root/.ssh/hikae-deb2-srv-sftp
     IdentitiesOnly yes
+
+Host hikae-deb2-houkoku
+    HostName 192.168.100.3
+    User root
+    IdentityFile /root/.ssh/hikae-deb2-houkoku
+    IdentitiesOnly yes

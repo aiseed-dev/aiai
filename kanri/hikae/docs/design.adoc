@@ -1,6 +1,6 @@
 = メールの控え 設計書
 :日付: 2026-12-08
-:対象: kanri/hikae/ の utsusu.txt、tsukuru.py、rsnapshot.conf、ssh_config、hikae-*.service、hikae-*.timer、kurabe.py、nemuru、docs/manual.adoc
+:対象: kanri/hikae/ の utsusu.txt、tsukuru.py、rsnapshot.conf、ssh_config、hikae-*.service、hikae-*.timer、kurabe.py、nemuru、shirase、mimamori.py、docs/manual.adoc
 :toc:
 :toc-title: 目次
 
@@ -112,15 +112,31 @@ Debian の rsnapshot(Debian 13 は 1.5.1-1)を使います。設定は `rsnapsho
 * 人が入っている(ssh や画面で、ログインしている)間は、電源を切りません。戻す作業の途中で切れないようにするためです。
   昼に人が手で起動したときも、次の 4:30 まで動いています。
 * 写す仕事がまだ動いていれば、終わるのを待ってから切ります。
-* 起きられなかった夜は、写しも知らせもありません。知らせが来ない朝は、起きなかったか、止まっています(8)。
+* 起きられなかった夜は、写しも報告もありません。それに気付くのは deb2 の見張りです(8)。
 
 == 8. 知らせ
 
-どの単位も、終わるたびに、よいときも欠けたときも、`ExecStopPost` で `/usr/local/sbin/hikae-shirase` に結果を渡します。
-1 つ目の引数が件名(単位の名前と結果)、標準入力が本文(その回の記録)です。知らせが来ない夜は、控えの機械が止まっています。
+写せたかどうかを、人が毎朝見に行く形にはしません。いつも動いている deb2 が見張り、困った時だけ人にメールを
+出します(2026-12-12 の本人の決め)。控えの機械は夜しか動かないので、自分が起きなかったことを自分では知らせられない
+ためです。
 
-届け方はまだ決めていません。決まるまでは、`hikae-shirase` は記録(journal)に書くだけにします。外のサービスで届ける形に
-するときは、ファイルの名前(相手や契約の名前が入る)を送らず、数だけを送ります。
+* *報告。* 控えの機械のどの単位も、終わるたびに、よいときも欠けたときも、`ExecStopPost` で
+  `/usr/local/sbin/hikae-shirase` を動かします。1 つ目の引数が件名(`hikae-daily: success 0` のような、単位の名前と
+  結果)、標準入力がその回の記録です。`hikae-shirase` は、控えの機械の記録(journal)に書き、報告の鍵で deb2 に送ります。
+* *報告の鍵。* 写す物の鍵とは別の 1 本です。deb2 の root の `authorized_keys` で
+  `command="/usr/local/sbin/hikae-mimamori uketoru"` に縛り、受け取れるのは 64 KiB までの文だけです。
+  この鍵が盗まれても、できるのは、うその報告を送ることだけです。
+* *受け取る。* `hikae-mimamori uketoru` が、時刻と単位と結果を `/var/lib/hikae-mimamori/houkoku.tsv` に書きます
+  (400 行まで)。結果が `success` でなければ、その場でメールを出します。HDD が無い夜は、写す前に止まった
+  `failed` の報告が来ます。
+* *朝の見張り。* deb2 の `hikae-mimamori.timer` が毎朝 5:00 に `hikae-mimamori miru` を動かします。前の日の 5:00 から
+  あとに `hikae-daily` の `success` が来ていなければ、メールを出します。控えの機械が起きなかった、止まっている、
+  deb2 に繋がらない、のどれでも気付けます。
+* *週の報告。* 毎週月曜の朝は、困ったことが無くても、7 夜の結果と、最後に比べて合っていた日をメールで出します。
+  このメールが来ない週は、見張りそのものが止まっています。最後に比べて合っていた日が 35 日より前なら、そう書きます。
+* *宛先。* deb2 の `/etc/hikae/ate` の 1 行です。メールは deb2 の Postfix(`/usr/sbin/sendmail`)で出すので、外の
+  サービスを通らず、ファイルの名前が入っていても、自分のサーバーの中で済みます。
+* 見張りが誤りで止まった時も、メールを出します。
 
 == 9. 戻せるかを見る
 
@@ -143,10 +159,11 @@ Debian の rsnapshot(Debian 13 は 1.5.1-1)を使います。設定は `rsnapsho
 |`kurabe.py` |`/usr/local/sbin/hikae-kurabe`
 |`nemuru` |`/usr/local/sbin/hikae-nemuru`
 |`hikae-daily`、`hikae-weekly`、`hikae-monthly`、`hikae-kurabe`、`hikae-nemuru` の `.service` と `.timer` |`/etc/systemd/system/`
-|知らせの命令 |`/usr/local/sbin/hikae-shirase`(この機械で書く)
+|`shirase` |`/usr/local/sbin/hikae-shirase`
+|`mimamori.py` |deb2 の `/usr/local/sbin/hikae-mimamori`
+|`hikae-mimamori` の `.service` と `.timer` |deb2 の `/etc/systemd/system/`
 |===
 
 == 11. まだ決めていないこと
 
-* 知らせを人に届ける形。
 * 火事と盗難に備えて、別の場所に置く HDD。置くときは暗号化します(6)。

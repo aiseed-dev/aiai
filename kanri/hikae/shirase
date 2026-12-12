@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Report of one run, from ExecStopPost of every hikae unit: $1 is the subject
+# ("hikae-daily: success 0"), stdin is the run's log. Written to the journal here
+# and sent to deb2, whose hikae-mimamori mails a person when something is wrong.
+set -u
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+{ echo "$1"; cat; } > "$tmp"
+logger -t hikae-shirase < "$tmp"
+if ! ssh -F /etc/hikae/ssh_config -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
+        hikae-deb2-houkoku < "$tmp"; then
+    logger -t hikae-shirase "could not send the report to deb2"
+fi
