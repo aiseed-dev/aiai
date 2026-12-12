@@ -211,7 +211,8 @@ nat descriptor masquerade static <NAT の番号> <空いている番号 3> <deb2
 nat descriptor masquerade static <NAT の番号> <空いている番号 4> <deb2 の番地> tcp 465
 ----
 
-足したフィルターの番号を、外の口の `secure filter in` の並びの先頭に入れます。PPPoE でつないでいれば、`pp select <番号>` の
+足したフィルターの番号を、外の口の `secure filter in` の並びの、家の網の番地を名乗る物を捨てる行(初めの設定の `200003`)の後ろに
+入れます。フィルターは並べた順に当て、初めに合った物で決まるので、先頭に入れると、家の番地を名乗った物も通ります。PPPoE でつないでいれば、`pp select <番号>` の
 中の `ip pp secure filter in` です。このコマンドは並びを丸ごと置き替えるので、今の番号を全部付けて、行ごと打ち直します。
 
 出典: ヤマハ「静的 IP マスカレードエントリの設定」 https://www.rtpro.yamaha.co.jp/RT/manual/rt-common/nat/nat_descriptor_masquerade_static.html (RTX830 で使える。2026-12-07 に確かめた)
