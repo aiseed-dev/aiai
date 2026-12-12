@@ -6,11 +6,14 @@ dependencies:
   - python=3.14
   - flet=1.0.1
   - cryptography
-  - fastapi
+  # flet-web 1.0.1 passes openapi_prefix, which newer FastAPI does not take; the VM's versions
+  - fastapi=0.142.2
+  - starlette=1.7.0
+  - uvicorn=0.54.0
+  - websockets=16.1.1
+  - pydantic=2.13.5
   - python-multipart
-  - uvicorn
   - pyjwt
-  - websockets
   - google-genai
   - httpx
   - pip
