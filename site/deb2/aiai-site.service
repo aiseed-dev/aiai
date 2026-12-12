@@ -7,8 +7,11 @@ User=aiai
 WorkingDirectory=/home/aiai/aiai
 Environment=AIAI_SITE=https://aiai.aiseed.dev
 Environment=AIAI_JIDOU=/home/aiai/aiai-server/jidou
-Environment=AIAI_SAGASU=1
+# The free tier gives Gemini 3.8 Flash 20 requests a day for the whole project (AI Studio, 2026-12-12).
+# 3 go to the daily jobs (kaiseki-matome, kaiseki-jidou, kougeki); the rest to the "make" tab.
+# The site search runs without AI (AIAI_SAGASU unset): words still find pages.
 Environment=AIAI_TAMESHI=1
+Environment=TAMESHI_DAY_LIMIT=15
 # GOOGLE_API_KEY (the free Gemini API) and the sign-in secrets; owner aiai, 600
 EnvironmentFile=/home/aiai/aiai-server/tameshi/secrets.env
 ExecStartPre=/home/aiai/miniforge3/envs/aiai/bin/python site/make_assets.py
