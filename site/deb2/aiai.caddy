@@ -10,7 +10,7 @@ aiai.aiseed.dev {
 	}
 	# kaiseki (analytics): not written to the access log, so no IP address is kept
 	handle /kaiseki/v1/* {
-		skip_log
+		log_skip
 		uri strip_prefix /kaiseki
 		reverse_proxy 127.0.0.1:8422
 	}
