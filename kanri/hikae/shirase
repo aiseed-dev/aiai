@@ -8,7 +8,7 @@ tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 { echo "$1"; cat; } > "$tmp"
 logger -t hikae-shirase < "$tmp"
-if ! ssh -F /etc/hikae/ssh_config -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
+if ! ssh -F /etc/hikae/ssh_config -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -T \
         hikae-deb2-houkoku < "$tmp"; then
     logger -t hikae-shirase "could not send the report to deb2"
 fi
