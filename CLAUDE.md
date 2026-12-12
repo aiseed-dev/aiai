@@ -61,7 +61,7 @@ aiai は「AI 時代の AI 活用法」です。個人が、自分の AI と一�
 - 外のサービスに頼るのは、大きな AI のモデルと、Web サイトの公開くらいにする。そのほかは、
   OSS と AI で作る。本人の事業の Web サイト(`website/`)は静的なページなので、Cloudflare Pages で
   公開する(GitHub Pages は使わない)。aiai のサイトとアプリ(`site/`)は、Flet の画面を出すので、
-  自分で持つサーバー(いまは Google Cloud の Compute Engine の VM)で出す
+  自分で持つサーバー(家の deb2。2026-12-12 に Google Cloud の VM から移した)で出す
 - 記録を残す物(`genba/` の写真の当たり外れなど)は、aiai の
   アプリ(`site/app/`)の画面にする
 - officework とは完全に独立させる。aiai は、公開されている officework を使う側で、officework の
@@ -146,9 +146,9 @@ aiai は「AI 時代の AI 活用法」です。個人が、自分の AI と一�
 | `tools/houkoku.py`、`HOUKOKU.md`、`.github/ISSUE_TEMPLATE/` | 報告の下書きと Issue のひな形 |
 | `tools/kakunin.py` | 出典の URL と確かめた日を集め、確かめ直す物を出す。標準ライブラリだけ |
 | `kanri/` | 自分のシステムを自分で管理する手引き。権限の大きい ID を誰が持ち、どう守り、使われたことを誰が見ているかを確かめる。公表された調査報告書の事例と、`tools/kougeki.py` で毎日ログを数えて AI に読ませる手順 |
-| `kaiseki/` | Analytics や AdSense の仕組みを、広告ではなくサイトの改善に使う。読む人がどこで読み、何を探しているかを記録する受け口(`server.py`)とページのスクリプト(`kaiseki.js`)は aiai-tools から写した物で、直すときは aiai-tools を直して写す。aiai のサイトは Cookie を置かずに記録し(`data-ask="no"`)、VM の `aiai-kaiseki` が `https://aiai.aiseed.dev/kaiseki/v1/` で受ける(Caddy はこの道をアクセスログに書かない)。`tools/kaiseki_matome.py` が毎日まとめ、Gemini 3.8 Flash(Vertex AI)が所見を付ける。サイトの中の検索(`/sagasu.html`)では、Gemini 3.8 Flash が合うページを選ぶ(`site/server.py` の `/api/sagasu`、答えは書かない)。`naosu.py` が手元の AI の CLI にページを直させ、`kaiseki/YYYY-MM-DD` の枝にコミットし、直したことを `kiroku.adoc` に足す。アプリの「解析」のタブから動かす |
+| `kaiseki/` | Analytics や AdSense の仕組みを、広告ではなくサイトの改善に使う。読む人がどこで読み、何を探しているかを記録する受け口(`server.py`)とページのスクリプト(`kaiseki.js`)は aiai-tools から写した物で、直すときは aiai-tools を直して写す。aiai のサイトは Cookie を置かずに記録し(`data-ask="no"`)、deb2 の `aiai-kaiseki`(127.0.0.1:8422)が `https://aiai.aiseed.dev/kaiseki/v1/` で受ける(Caddy はこの道をアクセスログに書かない)。`tools/kaiseki_matome.py` が毎日まとめ、Gemini 3.8 Flash(Vertex AI)が所見を付ける。サイトの中の検索(`/sagasu.html`)では、Gemini 3.8 Flash が合うページを選ぶ(`site/server.py` の `/api/sagasu`、答えは書かない)。`naosu.py` が手元の AI の CLI にページを直させ、`kaiseki/YYYY-MM-DD` の枝にコミットし、直したことを `kiroku.adoc` に足す。アプリの「解析」のタブから動かす |
 | `tameshi/` | サイトで aiai を Gemini で試す(画面はアプリの「作る」のタブ `/app/tameshi/<欄>`、`/tameshi.html#<欄>` はそこへ移すだけ、API は `/tameshi`。設計書 `docs/design.adoc`、利用者マニュアル `docs/manual.adoc` と PDF。使い方のページ `/tsukaikata.html` はマニュアルから作る)。Gemini は無料の枠(Gemini API、請求先の無いプロジェクトの鍵 `GOOGLE_API_KEY`)だけで呼び、使えるのは Gemini 3.8 Flash だけなので、Flash で動く所だけを置く(2026-12-07 に本人が決めた): 手引きを読んだ対話、どう良くするかの対話(手引きの手順 3。不満は、どのアプリの、どの場面で、何が困るのかを先に書く)、資料(SKILL.md と参考の資料)から設計書と利用者マニュアルを書いて照らし合わせる仕事(手順 6)、設計書とマニュアルからテストの手順を作る仕事(手順 8)(`kaihatsu.py`)。画面の絵、Google 検索で調べる仕事(手順 2 と 5)、ニュースは置かない。一人 1 日 1 回か 2 回、作った物は 7 日で消す。誰でも ID とパスワードで登録できるが、Gemini に頼めるのは持ち主が `approved.txt` に書いて承認した人だけ(審査用のテストアカウントは常に承認済み)。止まった仕事は、その人の回数に戻す。サインインは ID とパスワードだけで、Apple と Google は外した(メールアドレスを預からないため。2026-12-07 に本人が決めた。誰のことか分かる情報を使うことは、本人が自分で契約している AI でする)。一人ずつと全体に 1 日の上限。書いたこと、Gemini の答え、仕事の結果は、aiai を良くするために `kiroku/` に 30 日記録し(誰が書いたかが分かる物は入れない。使った回数は 7 日で消す)、持ち主が Gemini のサブスクリプションで読ませて直す(2026-12-07 に本人が決めた)。無料の枠では Google が送った中身を改善に使い人が読むこともあるので、プライバシーポリシーに書き、秘密と識別情報を入れないよう頼む |
-| `tools/kaiseki_jidou.py` | Gemini が読まれ方の記録から、サイトを毎日少しずつ自動で直す(VM の timer、0 時 20 分)。直せるのは、検索の言葉を合うページにつなぐ、次に読む案内を足す、短い記事を書く、の 3 つだけ。リンクはサイトの中だけで上限があり、答えはプログラムが確かめる。置き場は `~/aiai-server/jidou/`(`make_site.py` が `AIAI_JIDOU` で読む)。`/kaiseki/kiroku.html` に公開し、`STOP` で止まり、`--undo` で取り消す |
+| `tools/kaiseki_jidou.py` | Gemini が読まれ方の記録から、サイトを毎日少しずつ自動で直す(deb2 の timer、0 時 20 分)。直せるのは、検索の言葉を合うページにつなぐ、次に読む案内を足す、短い記事を書く、の 3 つだけ。リンクはサイトの中だけで上限があり、答えはプログラムが確かめる。置き場は `~/aiai-server/jidou/`(`make_site.py` が `AIAI_JIDOU` で読む)。`/kaiseki/kiroku.html` に公開し、`STOP` で止まり、`--undo` で取り消す |
 | `event/` | 勉強会「PHP緊急脆弱性対応:静的サイト+Fletフォームへの作り直し勉強会」(2026-10-25、https://connpass.com/event/410690/)。目標 1 は静的なサイトの公開、目標 2 は問い合わせのフォームの作成。参加者が自分の Claude に貼る手引き(`SKILL.md`)と、参加者のページ(目標 1 の `index.html` と目標 2 の `mokuhyou2.html`。サイトの `/event/`。`site/make_site.py` の `EVENT_PAGES` が互いにリンクする)、考え方の資料 `static-site.pdf`、設計書(`docs/design.adoc`)。見本のコードは置かず、参加者の Claude が手引きから作る。公開は cf-publish、問い合わせは Worker で確かめて R2 に置き、担当者が Flet のアプリで受け取る |
 | `hackathon/` | ハッカソンの提出の下書き(`teishutsu.md`)と構成図(`kousei.svg`、`kousei.png`) |
 | `tools/caddy_imports.py` | VM の Caddy は mirai-climbing と共有で、その更新が `/etc/caddy/Caddyfile` を丸ごと書き替え、aiai の `import` の 2 行を消す。消えたら足し直し、`caddy validate` で確かめてから読み込み直す。VM では root の写し `/usr/local/sbin/aiai-caddy-imports` を、systemd の `aiai-caddy-imports.path`(書き替えたとき)と `.timer`(5 分ごと)が動かす。記録は `journalctl -u aiai-caddy-imports`。標準ライブラリだけ |
@@ -157,7 +157,7 @@ aiai は「AI 時代の AI 活用法」です。個人が、自分の AI と一�
 | `kanri/kyouyuu/` | ファイルの共有。仲間の共有のフォルダー(`kyouyuu/`)と組織が持つ物(`soshiki/`)、要るときはその人だけのフォルダーを、deb2 の OpenSSH の SFTP で持つ。鍵は仲間だけに渡し、外の人にはメールで送る。口 2022 だけを外に開け、SFTP だけ、鍵だけ、`/srv/sftp` に閉じ込める(`60-kyouyuu.conf`)。使う人は FileZilla。履歴は `kanri/hikae/` が写す。小さな文字のデータで履歴が要る物は Forgejo の git、公開できない物と大きな物は SFTP(2026-12-08 に本人が決めた)。マニュアル `docs/manual.adoc` |
 | `kanri/ninshou/` | aiseed-dev の開発者の ID の設計(まだ作っていない)。Microsoft 365 の Entra ID の役を、deb2 の OpenLDAP(slapd)と LemonLDAP::NG(どちらも Debian の部品)で受け持つ。1 人 1 つのアカウントで、メール(Dovecot が slapd に bind、機械ごとのパスワード)と Web の道具(OpenID Connect とパスキー)に入り、グループ `cn=kaihatsu` から外すと全部止まる。PocketBase は、自分で作るアプリのサインインにも、今回は使わない(2026-12-07 に本人が決めた。作る人が 1 人で 1.0 の前、OpenID Connect の提供者にも LDAP にもならず、パスキーが無い。GitHub の置き場はアーカイブされ、作者のサイトに移った)。設計書 `docs/design.adoc`。アカウントは当面は代表が作り、渡すのは箱と Web のサインイン。持つのは呼び名とアドレスだけ。サインインの画面は Cloudflare を通して外に開き、前に Cloudflare Access(`@aiseed.dev` に届く一時の番号)を置き、中はパスキーで入る(2026-12-08)。WireGuard は使わない(§16、2026-12-08) |
 | `kanri/tashikame/` | 会社が自分のシステムと納められたコードを、守る側として AI で確かめる手引き。人が読む始め方(`docs/確かめの始め方.md`)と、AI に読ませる 3 つ(`skills/system-check/`、`detection/`、`incident-response/`)。2026-12-08 に `~/dev/defense` から引き継いだ(本人が決めた)。正はこちらで、digitaldoor の写しと https://door.aiseed.dev/check/ は digitaldoor の持ち場。出典は 2026-12-08 に読み直した。これまでの経緯は `~/ops/aiai/tashikame/基本計画.adoc` |
-| `tools/kougeki.py` | サーバーが受けた攻撃を数える(SSH の試み、穴を探す HTTP の要求、外に開いている口)。`--out` で 1 日 1 つの記録(adoc と json)、`--ai gemini` で Gemini に読ませて所見を足す(Google Cloud ではサービスアカウントで、鍵を置かずに REST で呼ぶ)。VM では systemd の `aiai-kougeki.timer` が毎日 0 時 5 分(日本時間)に `~/aiai-server/` へ書く。アプリの「サーバー」のタブが取り込んで見せる。標準ライブラリだけ |
+| `tools/kougeki.py` | サーバーが受けた攻撃を数える(SSH の試み、穴を探す HTTP の要求、外に開いている口)。`--out` で 1 日 1 つの記録(adoc と json)、`--ai gemini` で Gemini に読ませて所見を足す(Google Cloud ではサービスアカウントで、鍵を置かずに REST で呼ぶ)。deb2 では systemd の `aiai-kougeki.timer` が毎日 0 時 5 分(日本時間)に `/home/aiai/aiai-server/` へ書く。アプリの「サーバー」のタブが取り込んで見せる。標準ライブラリだけ |
 | `rireki/` | 度々聞いていることを、アプリにする。チャットの履歴から何度も頼んでいることを数え、同じ作業はアプリに、同じ直しは AI への決まりにする(2026-10-13 に、長所を探す 12 の項目から書き替えた)。履歴の読み方は 3 種類: スキル、PC の AI の道具の記録、書き出したファイル。後の 2 つはアプリの「記録」のタブ(`site/app/kiroku.py`、`kiroku_view.py`)が読んで、本人の AI に渡す材料のファイルにする |
 | `tenshoku/` | 転職を考えるときのスキル。AI と小さなアプリを作り、作る中のやり取りから長所を見つけ、次の行動を決める |
 | `kigyou/` | 起業するときのスキル。誰に何を売るかを決め、小さく売って確かめ、企画書を書き、個人で始めるか法人(株式会社、合同会社)を作るかを選び、届出や登記まで進める。法人の設立の決まり(費用、流れ、設立の後の届出)は、`SKILL.md` に出典と確かめた日(2026-11-20)付き。人を雇うときの会社の決まり(財務規則、就業規則など)の標準の形は、2026-11-21 に aiai tools の `kitei/` に移した(発注者の決め: 会社を作る文書の一般的な物は aiai-tools に置く)。会社の実際の値は入れない。項目(`.koumoku.adoc`)はまだ無い |
@@ -170,7 +170,7 @@ aiai は「AI 時代の AI 活用法」です。個人が、自分の AI と一�
 | `website/` | Web サイトを作るスキル。`sample/` を写すとサイトのリポジトリになる |
 | `moushikomi/` | Apple ID か Google ID でサインインした人から申し込みを受ける仕組み(`server.py`)。項目は `.koumoku.adoc`、見本はパンの取り置き |
 | `office/` | officework の簡易版。リボンの設定ファイル(`ribbon.toml`)と Python のボタンだけ |
-| `site/` | aiai のサイトとアプリ。考え方と使い方、スキルは Web のページで見せる。トップページ(`index.html`、`top.css`)は手で書いた HTML と CSS で、`make_site.py` がスキルごとのページと考え方のページを `public/` に作る。`/app/` は Flet の画面(`app/main.py`)で、記録のような道具の側に使い、そのまま `flet build` でアプリにできる形にする。`make_assets.py` が各 `SKILL.md` を `app/assets/skills/` に写す。`server.py` が両方を出す。https://aiai.aiseed.dev/ で出している(Compute Engine の VM、Caddy は同じ VM のほかの Web と共有し、aiai の分は `/etc/caddy/aiai.caddy`) |
+| `site/` | aiai のサイトとアプリ。考え方と使い方、スキルは Web のページで見せる。トップページ(`index.html`、`top.css`)は手で書いた HTML と CSS で、`make_site.py` がスキルごとのページと考え方のページを `public/` に作る。`/app/` は Flet の画面(`app/main.py`)で、記録のような道具の側に使い、そのまま `flet build` でアプリにできる形にする。`make_assets.py` が各 `SKILL.md` を `app/assets/skills/` に写す。`server.py` が両方を出す。https://aiai.aiseed.dev/ で出している(deb2 の利用者 `aiai`、Cloudflare の後ろ。Caddy は deb2 のほかの Web と共有し、aiai の分は `/etc/caddy/sites/aiai.caddy`。置く物と順は `site/deb2/`。コードは `aiai-deploy` が GitHub の main を写す) |
 
 ニュース(`news/`)とセカンドオピニオン(`soudan/`)は、aiai と seed の両方を手入れできないので、seed を先にするため、2026-12-07 に aiai から外した。
 
@@ -239,10 +239,9 @@ aiai は「AI 時代の AI 活用法」です。個人が、自分の AI と一�
   まだ無い。地方税の届出の期限は、確かめていないので書いていない。代表者の住所の
   非表示が株式会社のほかに広がるかは、法務省のページで確かめられなかった。まだ実際に人と AI で通して使っていない
 - aiai のサイトとアプリ(`site/`): deb2 の dev のホームで動かし、ブラウザーで押して確かめた
-  (2026-10-02)。2026-10-04 から、Google Cloud の Compute Engine の VM(Debian 13、e2-small)で、
-  https://aiai.aiseed.dev/ として出している。`site/server.py` を systemd の `aiai-site` で動かし、Caddy の
-  後ろに置く。VM のコードは、コミット済みの物を `git archive` で写し、`sudo systemctl restart aiai-site` で
-  入れ替える。`flet build` での iPhone と Android のアプリへの書き出しはまだ。
+  (2026-10-02)。2026-10-04 から Google Cloud の VM で出し、2026-12-12 に deb2 に移した。`site/server.py` を
+  systemd の `aiai-site`(利用者 `aiai`)で動かし、Caddy の後ろに置く。コードは、push した main を
+  `systemctl start aiai-deploy` で入れ替える(`site/deb2/README.md`)。`flet build` での iPhone と Android のアプリへの書き出しはまだ。
   `genba/` の記録の画面は、まだ
 - `tenshoku/`、`gakusei/`、`genba/` のスキル(2026-10-02 に書いた)は、まだ実際に人と AI で通して
   使っていない。`genba/` にはプログラムを置いていない。動く例を置くかは、試してから決める
