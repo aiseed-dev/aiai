@@ -8,10 +8,10 @@ deb2 で `sudo` を打つのは本人です。
 | `environment.yml` | 置かない。`aiai` の Miniforge で環境を作る |
 | `aiai-site.service` | `/etc/systemd/system/`(サイトとアプリ。127.0.0.1:8020) |
 | `aiai-kaiseki.service` | `/etc/systemd/system/`(読まれ方の受け口。127.0.0.1:8422。8420 は analytics.aiseed.dev が使っている) |
-| `aiai-kaiseki-matome`、`aiai-kaiseki-jidou`、`aiai-kougeki` の `.service` と `.timer` | `/etc/systemd/system/` |
+| `aiai-kaiseki-matome`、`aiai-kaiseki-jidou` の `.service` と `.timer` | `/etc/systemd/system/` |
 | `aiai-deploy` | `/usr/local/sbin/aiai-deploy`(GitHub の main を `/home/aiai/aiai` に写す) |
 | `aiai-deploy.service` | `/etc/systemd/system/`(写して、サイトを動かし直す) |
-| `aiai.caddy` | `/etc/caddy/sites/aiai.caddy` |
+| `aiai.caddy` | `/etc/caddy/sites/aiai.caddy`(入れる前に `/var/log/caddy/aiai-access.log` を作るなら、持ち主を `caddy` にする) |
 
 置き場所:
 
@@ -33,3 +33,5 @@ deb2 で `sudo` を打つのは本人です。
 7. AI が `aiai-deploy.service` だけを動かせるようにする(ai-readonly と sudoers に 1 行ずつ)。
 8. 控えに `/home/aiai/aiai-server/` を足す。
 9. 数日動かして困らなければ、VM を止める。
+
+攻撃の記録(`tools/kougeki.py`)は、deb2 では動かしません(2026-12-12)。

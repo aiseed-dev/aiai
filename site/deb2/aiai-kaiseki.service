@@ -9,6 +9,16 @@ Environment=KAISEKI_DB=/home/aiai/aiai-server/kaiseki/kaiseki.db
 # 8420 is taken on deb2 by analytics.aiseed.dev
 ExecStart=/usr/bin/python3 /home/aiai/aiai/kaiseki/server.py --port 8422
 Restart=on-failure
+# confinement: aiai cannot rewrite its own code; it writes only the pages it builds and its records
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/home/aiai/aiai-server/kaiseki
+MemoryMax=256M
 
 [Install]
 WantedBy=multi-user.target

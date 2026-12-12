@@ -18,6 +18,16 @@ ExecStartPre=/home/aiai/miniforge3/envs/aiai/bin/python site/make_assets.py
 ExecStartPre=/home/aiai/miniforge3/envs/aiai/bin/python site/make_site.py
 ExecStart=/home/aiai/miniforge3/envs/aiai/bin/python site/server.py --host 127.0.0.1 --port 8020
 Restart=on-failure
+# confinement: aiai cannot rewrite its own code; it writes only the pages it builds and its records
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/home/aiai/aiai/site/public /home/aiai/aiai/site/app/assets /home/aiai/aiai-server
+MemoryMax=1G
 
 [Install]
 WantedBy=multi-user.target
