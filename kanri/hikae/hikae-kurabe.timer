@@ -1,8 +1,8 @@
 [Unit]
-Description=hikae: compare the newest snapshot with the machines, on the first Sunday of each month at 5 o'clock
+Description=hikae: compare the newest snapshot with the machines, on the first Sunday of each month at 3:30
 
 [Timer]
-OnCalendar=Sun *-*-01..07 05:00
+OnCalendar=Sun *-*-01..07 03:30
 Persistent=true
 
 [Install]

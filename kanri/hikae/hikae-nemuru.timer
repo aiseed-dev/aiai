@@ -1,0 +1,9 @@
+[Unit]
+Description=hikae: power off every morning at 4:30, after the night's runs
+
+[Timer]
+# not Persistent: when a person starts the machine by hand in the day, it stays on until 4:30
+OnCalendar=*-*-* 04:30
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,7 @@
+[Unit]
+Description=hikae: power off and wake again before the next night's run
+After=hikae-daily.service hikae-weekly.service hikae-monthly.service hikae-kurabe.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hikae-nemuru

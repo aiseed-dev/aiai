@@ -33,6 +33,7 @@ sudo cp kanri/hikae/rsnapshot.conf /etc/rsnapshot.conf
 sudo install -d -m 755 /etc/hikae
 sudo cp kanri/hikae/ssh_config /etc/hikae/ssh_config
 sudo install -m 755 kanri/hikae/kurabe.py /usr/local/sbin/hikae-kurabe
+sudo install -m 755 kanri/hikae/nemuru /usr/local/sbin/hikae-nemuru
 sudo cp kanri/hikae/hikae-*.service kanri/hikae/hikae-*.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 ----
@@ -102,6 +103,29 @@ sudo systemctl enable --now hikae-daily.timer hikae-weekly.timer hikae-monthly.t
 systemctl list-timers 'hikae-*' --no-pager
 ----
 
+=== 1.7 夜だけ起きるようにする
+
+控えの機械は、毎晩 2:30 に時計の目覚ましで起き、写し終えた 4:30 に電源を切ります(設計書の 7)。
+先に、この機械が時計の目覚ましで起きられるかを、機械のそばで試します。次を打つと電源が切れ、3 分後に起きるはずです。
+
+[source,bash]
+----
+ls /sys/class/rtc/rtc0/wakealarm
+sudo rtcwake -m off -s 180
+----
+
+* 1 行目で「そのようなファイルはありません」と出たら、この機械の時計は目覚ましを持っていません。
+* 3 分たっても起きなければ、BIOS(UEFI)の設定を見ます。「ErP」や「Deep Sleep」を切り、「Wake by RTC」や
+  「Resume by Alarm」があれば、「OS に任せる」(By OS)にします。
+* 起きたら、目覚ましと電源を切る仕事を動かします。
+
+[source,bash]
+----
+sudo systemctl enable --now hikae-nemuru.timer
+----
+
+昼に作業するときは、電源のボタンで起動します。ログインしている間は、4:30 になっても切れません。
+
 == 2. 毎日見ること
 
 知らせ(今は記録)を見ます。
@@ -112,7 +136,7 @@ sudo journalctl -t hikae-shirase --since yesterday --no-pager
 ----
 
 * `hikae-daily.service: success 0` が毎朝あれば、写せています。
-* 無い朝は、控えの機械が止まっているか、タイマーが動いていません。`systemctl list-timers 'hikae-*'` と、
+* 無い朝は、控えの機械が夜に起きなかったか、止まっているか、タイマーが動いていません。1.7 の目覚ましを試します。`systemctl list-timers 'hikae-*'` と、
   `sudo journalctl -u hikae-daily -n 50 --no-pager` を見ます。
 * `failed` で、記録に `mountpoint` が出ていれば、HDD がつながっていません。`sudo mount /srv/hikae` を試し、
   つながらなければ HDD を見ます。

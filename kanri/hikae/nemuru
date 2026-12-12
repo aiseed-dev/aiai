@@ -1,0 +1,28 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Power the backup machine off and set the RTC alarm to wake it before the next night's run.
+# A person logged in (ssh or console) keeps it on, so a manual session is never cut off.
+set -eu
+WAKE="${HIKAE_WAKE:-02:30}"
+
+busy() {
+    for u in hikae-monthly hikae-weekly hikae-daily hikae-kurabe; do
+        case "$(systemctl is-active "$u.service" || true)" in
+            active|activating|deactivating) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+# a long compare may still be running; wait for it
+while busy; do sleep 60; done
+
+if [ -n "$(loginctl list-sessions --no-legend)" ]; then
+    echo "a person is logged in; staying on"
+    exit 0
+fi
+
+t=$(date -d "today $WAKE" +%s)
+[ "$t" -gt "$(date +%s)" ] || t=$(date -d "tomorrow $WAKE" +%s)
+echo "power off; wake at $(date -d "@$t" '+%F %R')"
+exec /usr/sbin/rtcwake -m off -t "$t"
