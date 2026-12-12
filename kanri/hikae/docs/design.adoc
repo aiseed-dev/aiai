@@ -126,8 +126,8 @@ Debian の rsnapshot(Debian 13 は 1.5.1-1)を使います。設定は `rsnapsho
 * *報告の鍵。* 写す物の鍵とは別の 1 本です。deb2 の root の `authorized_keys` で
   `command="/usr/local/sbin/hikae-mimamori uketoru"` に縛り、受け取れるのは 64 KiB までの文だけです。
   この鍵が盗まれても、できるのは、うその報告を送ることだけです。
-* *受け取る。* `hikae-mimamori uketoru` が、時刻と単位と結果を `/var/lib/hikae-mimamori/houkoku.tsv` に書きます
-  (400 行まで)。結果が `success` でなければ、その場でメールを出します。HDD が無い夜は、写す前に止まった
+* *受け取る。* `hikae-mimamori uketoru` が、時刻と単位と結果を `/var/lib/hikae-mimamori/houkoku.tsv` に書き
+  (400 行まで)、その回の記録を `<単位>.txt` に書きます。結果が `success` でなければ、その場でメールを出します。HDD が無い夜は、写す前に止まった
   `failed` の報告が来ます。
 * *朝の見張り。* deb2 の `hikae-mimamori.timer` が毎朝 5:00 に `hikae-mimamori miru` を動かします。前の日の 5:00 から
   あとに `hikae-daily` の `success` が来ていなければ、メールを出します。控えの機械が起きなかった、止まっている、
@@ -137,6 +137,12 @@ Debian の rsnapshot(Debian 13 は 1.5.1-1)を使います。設定は `rsnapsho
 * *宛先。* deb2 の `/etc/hikae/ate` の 1 行です。メールは deb2 の Postfix(`/usr/sbin/sendmail`)で出すので、外の
   サービスを通らず、ファイルの名前が入っていても、自分のサーバーの中で済みます。
 * 見張りが誤りで止まった時も、メールを出します。
+* *AI にも送る。* 同じ報告を、本人の AI も読みます(2026-12-12 の本人の決め)。報告の記録と、単位ごとの最後の記録
+  (`/var/lib/hikae-mimamori/<単位>.txt`)は、deb2 の誰でも読める形(`644`)に置きます。中身は時刻、結果、rsync の
+  記録で、秘密の値は入りません。AI の見るだけの ssh に、この 5 つのファイルを `cat` する命令を足し、AI は毎朝それを
+  読んで、何が起きたかと直し方を本人に伝えます。朝の見張りも、自分が動いたことを `hikae-mimamori ok`(または
+  `alert`)の行で残すので、AI は見張りが動いているかも分かります。気付く役は、AI を通さないメールに置きます。
+  AI の側は、PC が止まっている時や使う量の上限に当たった時に黙るためです。
 
 == 9. 戻せるかを見る
 

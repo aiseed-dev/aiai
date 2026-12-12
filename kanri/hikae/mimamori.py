@@ -12,6 +12,11 @@
 
 The address to mail is the one line of /etc/hikae/ate. Mail goes through the local
 Postfix (/usr/sbin/sendmail), so it stays on this server.
+
+The same reports go to the owner's AI as well: the record and the last log of each unit
+are readable by everyone on deb2 (they hold times, results and rsync's log, no secrets),
+and ai-readonly lets the AI's ssh `cat` them. The morning check adds its own row
+("hikae-mimamori ok" or "alert"), so the AI also sees that the watcher ran.
 """
 import datetime as dt
 import os
@@ -21,11 +26,13 @@ import sys
 import traceback
 from email.message import EmailMessage
 
-KIROKU = "/var/lib/hikae-mimamori/houkoku.tsv"
+DIR = "/var/lib/hikae-mimamori"
+KIROKU = DIR + "/houkoku.tsv"
 ATE = "/etc/hikae/ate"
 MAX_IN = 64 * 1024
 KEEP = 400
 SUBJECT = re.compile(r"^(hikae-[a-z]+)(?:\.service)?: ([a-z-]+)")
+UNITS = ("hikae-daily", "hikae-weekly", "hikae-monthly", "hikae-kurabe")
 MANUAL = "aiai の kanri/hikae/docs/manual.adoc の 2"
 
 
@@ -56,14 +63,20 @@ def read_kiroku():
     return rows
 
 
+def write_file(path, text):
+    os.makedirs(DIR, exist_ok=True)
+    os.chmod(DIR, 0o755)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
 def write_row(when, unit, result):
-    os.makedirs(os.path.dirname(KIROKU), mode=0o700, exist_ok=True)
     rows = [f"{w.isoformat()}\t{u}\t{r}\n" for w, u, r in read_kiroku()[-(KEEP - 1):]]
     rows.append(f"{when.isoformat()}\t{unit}\t{result}\n")
-    tmp = KIROKU + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.writelines(rows)
-    os.replace(tmp, KIROKU)
+    write_file(KIROKU, "".join(rows))
 
 
 def uketoru():
@@ -75,7 +88,10 @@ def uketoru():
         mail("読めない報告が来ました", "控えの機械から、形の違う報告が来ました。\n\n" + data[:2000])
         return 0
     unit, result = m.group(1), m.group(2)
-    write_row(now(), unit, result)
+    t = now()
+    write_row(t, unit, result)
+    if unit in UNITS:
+        write_file(f"{DIR}/{unit}.txt", f"{t.isoformat()}\n{data}")
     if result != "success":
         mail(f"{unit} が {result} で終わりました",
              f"{first.strip()}\n\n控えの機械の記録:\n\n{body}\n\n見方は {MANUAL}。\n")
@@ -91,7 +107,9 @@ def miru():
     rows = read_kiroku()
     since = (t - dt.timedelta(days=1)).replace(hour=5, minute=0, second=0)
     last = nights(rows, since)
-    if not any(u == "hikae-daily" and r == "success" for _, u, r in last):
+    good = any(u == "hikae-daily" and r == "success" for _, u, r in last)
+    write_row(t, "hikae-mimamori", "ok" if good else "alert")
+    if not good:
         seen = "\n".join(f"{w:%m-%d %H:%M} {u} {r}" for w, u, r in rows[-8:]) or "(報告がまだ一度もありません)"
         mail("昨夜の写しがありません",
              f"{since:%m-%d %H:%M} からあと、hikae-daily の success の報告が来ていません。\n"
