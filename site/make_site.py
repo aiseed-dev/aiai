@@ -930,8 +930,11 @@ def kiroku_page(path=os.path.join(ROOT, "kaiseki", "kiroku.adoc")):
 
 
 def main():
-    if os.path.isdir(OUT):
-        shutil.rmtree(OUT)
+    # empty public/ but keep the folder: on deb2 it is the one place under site/ the service may write
+    os.makedirs(OUT, exist_ok=True)
+    for name in os.listdir(OUT):
+        p = os.path.join(OUT, name)
+        shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.unlink(p)
     top = read(os.path.join(HERE, "index.html"))
     top = re.sub(r"<footer>.*?</footer>", lambda m: FOOTER, top, count=1, flags=re.S)  # one footer for all the pages
     skills = load_skills()

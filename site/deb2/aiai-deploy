@@ -5,5 +5,7 @@ set -eu
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 curl -fsSL https://codeload.github.com/aiseed-dev/aiai/tar.gz/refs/heads/main | tar xz -C "$d" --strip-components=1
-rsync -a --delete "$d"/ /home/aiai/aiai/
+rsync -a --delete --exclude=/site/public/ "$d"/ /home/aiai/aiai/
+# aiai-site may write only here under site/, so the folder has to be there before it starts
+mkdir -p /home/aiai/aiai/site/public
 echo "aiai: put the main of GitHub in place"
