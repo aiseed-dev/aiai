@@ -31,7 +31,7 @@ class UrlEndTest(unittest.TestCase):
                          ["https://www.crowdsec.net/pricing"])
 
     def test_full_width_brackets_end_a_url(self):
-        text = "料金(https://www.crowdsec.net/pricing)や説明書(https://docs.crowdsec.net/u/console/intro/)に書かれています\n"
+        text = "料金\uff08https://www.crowdsec.net/pricing\uff09や説明書\uff08https://docs.crowdsec.net/u/console/intro/\uff09に書かれています\n"
         self.assertEqual(urls(text), ["https://www.crowdsec.net/pricing", "https://docs.crowdsec.net/u/console/intro/"])
 
     def test_japanese_quotes_end_a_url(self):
