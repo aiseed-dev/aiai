@@ -1,0 +1,138 @@
+= Caddy マニュアル
+:日付: 2026-12-13
+:toc:
+:toc-title: 目次
+
+deb2 の Web の入口(Caddy)を、入れる、直す、穴が公表されたときにすぐ新しくする、ためのマニュアルです。
+打つのは deb2 の上で、`sudo` を打つのは本人です。
+
+== 1. この形
+
+[cols="1,3"]
+|===
+| 入れる元 | Caddy の公式の置き場(`dl.cloudsmith.io/public/caddy/stable`)。Debian の部品は使わない
+| 更新 | 毎朝の自動の更新(unattended-upgrades)が、Caddy の置き場からも入れる
+| 動かし直し | 更新で Caddy の本体が置き替わったら、apt のあとで自動で動かし直す
+| 設定 | `/etc/caddy/Caddyfile` は全体の設定だけ。共通の部品は `/etc/caddy/snippets/<名前>.caddy`、サイトは `/etc/caddy/sites/<名前>.caddy` に 1 つずつ
+|===
+
+Debian の部品を使わない訳:
+
+* Debian 13 の caddy は 2.6.2 で、Debian は Go で書いた部品の守りの更新を限られた形でしか出しません。
+  出典: Debian 13 リリースノート 5.2.3.2 https://www.debian.org/releases/trixie/release-notes/issues.en.html (2026-12-13 に確かめた)
+* Caddy は、本番には公式の置き場の部品を勧めています。
+  出典: https://caddyserver.com/docs/install (2026-12-13 に確かめた)
+
+公式の部品は、更新のときに Caddy を動かし直しません(古い本体が動き続けます)。
+出典: https://github.com/caddyserver/dist/blob/master/scripts/postinstall.sh (2026-12-13 に確かめた)。
+そのため、apt のあとに動かし直す決まり(`/etc/apt/apt.conf.d/80caddy-restart`)を置きます。動かし直す間、
+deb2 のすべてのサイトが数秒止まります。
+
+== 2. 入れる
+
+Debian の caddy から移すときも、Caddy の無い機械に初めて入れるときも、同じです。
+
+[source,bash]
+----
+mkdir -p /tmp/caddy && cd /tmp/caddy
+for f in ireru.sh wakeru.py; do curl -fsSLO https://raw.githubusercontent.com/aiseed-dev/aiai/main/kanri/caddy/$f; done
+sudo sh ireru.sh
+----
+
+`ireru.sh` がすることと、出る物:
+
+. **公式の置き場を足す。** 署名の鍵が Caddy の公表している物(`6576 0C51 EDEA 2017 CEA2 CA15 155B 6D79 CA56 EA34`)と違えば、止まります。
+  自動の更新と、更新のあとの動かし直しの決まりも置きます。
+. **設定を分ける(`wakeru.py`)。** 前の設定と分けた設定を JSON にして比べ、違えば元に戻して止まります。
+  前のファイルは `/etc/caddy.mae-wakeru-<日時>` に写します。分けた物の名前が `wakeru: wrote …` で出ます。
+. **新しい版で設定を確かめる。** 入れる前に、新しい Caddy に設定を読ませます。読めなければ、何も変えずに止まります。
+. **入れる。** 入れると、Caddy が新しい版で動き直します。最後に `caddy version` と `active` が出れば済みです。
+
+もう一度打っても困りません。分け終わった設定は分けず、新しい版が無ければ入れません。
+
+入れたら、ブラウザーで deb2 のサイトが開くことを見ます。
+
+== 3. サイトを足す、直す
+
+. `/etc/caddy/sites/<名前>.caddy` を置くか、直します。Cloudflare の後ろのサイトは、頭に `import cf` を書きます。
+. Caddy の利用者で確かめます(root で確かめると、記録のファイルが root の物になり、Caddy が動けなくなります)。
++
+[source,bash]
+----
+sudo -u caddy env HOME=/var/lib/caddy caddy validate --config /etc/caddy/Caddyfile 2>&1 | tail -1
+----
+. `Valid configuration` と出たら、読み込み直します。
++
+[source,bash]
+----
+sudo systemctl reload caddy
+----
+
+読み込み直しが戻らないときは、`sudo systemctl restart caddy` で動かし直します。
+
+== 4. 穴が公表されたとき
+
+=== 4.1 知る
+
+GitHub にサインインし、https://github.com/caddyserver/caddy で「Watch」→「Custom」→「Security alerts」に印を付けます。
+Caddy の穴が公表されると、GitHub からメールが来ます。
+
+=== 4.2 直した版が出ていれば
+
+* 待てるとき: 毎朝の自動の更新が入れます(Debian の初めの設定では、朝 6 時から 7 時の間)。
+* 待てないとき: 2 の命令をそのまま打ちます。新しい版が設定を読めることを確かめてから入れ、動かし直します。
+
+入ったかは、次で見ます。
+
+[source,bash]
+----
+caddy version
+----
+
+=== 4.3 直した版がまだ出ていなければ
+
+公表の文に書かれた、当たる機能と回避の方法を読みます。当たる機能を使っているサイトのファイルから、その機能を外し、
+3 の手順で読み込み直します。
+
+== 5. 自動の更新が効いているかを見る
+
+[source,bash]
+----
+apt-cache policy caddy | head -4
+grep -h caddy /var/log/unattended-upgrades/unattended-upgrades.log | tail -3
+----
+
+`Installed` と `Candidate` が同じなら、新しい版が入っています。
+
+== 6. 元に戻す
+
+* 設定: `/etc/caddy.mae-wakeru-<日時>` に、分ける前のファイルがあります。
++
+[source,bash]
+----
+sudo cp -a /etc/caddy.mae-wakeru-<日時>/Caddyfile /etc/caddy/Caddyfile
+----
++
+分けたファイル(`sites/` と `snippets/` の、`wakeru: wrote` に出た物)も消してから、3 の手順で確かめて読み込み直します。
+* 版: `apt-cache policy caddy` に並ぶ版から選んで入れます。入れると、Caddy は自動で動き直します。
++
+[source,bash]
+----
+sudo apt-get install caddy=<版>
+----
+
+== 7. 置いた物
+
+[cols="2,3"]
+|===
+| ファイル | 中身
+
+| `/usr/share/keyrings/caddy-stable-archive-keyring.gpg` | Caddy の置き場の署名の鍵
+| `/etc/apt/sources.list.d/caddy-stable.list` | Caddy の置き場
+| `/etc/apt/preferences.d/caddy` | caddy は Caddy の置き場からだけ入れる
+| `/etc/apt/apt.conf.d/52unattended-upgrades-caddy` | 毎朝の自動の更新に、Caddy の置き場を足す
+| `/etc/apt/apt.conf.d/80caddy-restart` | apt のあと、本体が置き替わっていれば Caddy を動かし直す
+| `/etc/caddy/Caddyfile` | 全体の設定と、2 つの `import` だけ
+| `/etc/caddy/snippets/*.caddy` | 共通の部品(`cf` など)
+| `/etc/caddy/sites/*.caddy` | サイトを 1 つずつ
+|===

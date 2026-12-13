@@ -540,10 +540,10 @@ deb2 <deb2 の番地> /var/backups/ninshou/
   確かめます。RP ID は、後から替えると登録したパスキーが全部使えなくなるので、全員が登録する前に決めます。§10 の形
   (Web 用のパスワード、登録用の一時の値、閉じる画面)も、ここで説明書と実際で確かめます。
 . *Access を前に置く。* §7 の決まりで Access を入れ、per-hostname の AOP と Caddy の `client_auth` を入れます。
-  Debian 13 の Caddy は 2.6.2 なので、`client_auth` の中の書き方(信じる証明書の指し方)は、その版の説明書で
-  確かめます。順は、Cloudflare で名前ごとの証明書を付けて AOP を入れてから、Caddy の `client_auth` にします。逆の
+  Caddy は公式の置き場の版(`kanri/caddy/`)なので、`client_auth` の中の書き方(信じる証明書の指し方)は、入っている版の
+  説明書で確かめます。順は、Cloudflare で名前ごとの証明書を付けて AOP を入れてから、Caddy の `client_auth` にします。逆の
   順だと、その名前の要求が全部断られます。共有のスニペット `(cf)` にはもう `tls` の行(Origin CA の証明書)があるので、名前の
-  ブロックに `client_auth` の `tls` を足すと `tls` が 2 つになります。2.6.2 が受けずに `caddy validate` が落ちたら、
+  ブロックに `client_auth` の `tls` を足すと `tls` が 2 つになります。受けずに `caddy validate` が落ちたら、
   そのブロックでは `import cf` をやめ、`(cf)` の `tls` 以外の行を写します。入れたら、deb2 の番地へ直に、と、Access を通さない別の名前から、の
   2 つの道で、要求が断られることを確かめます。seed の「客の IP」の確かめ(seed の配備の 0-7)も、もう 1 度します。
 . *Dovecot に LDAP を足す(切り替え 1)。* passdb を「`ldap` の後に今の `passwd-file`」の 2 つにし、userdb を `ldap`
@@ -642,7 +642,7 @@ Dovecot の設定の差分、LemonLDAP::NG の設定の手順です。作った�
   https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/ 、
   Authenticated Origin Pulls https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/
   (global の証明書は全部のアカウントで同じ。zone-level と per-hostname は自分の証明書)、Caddy の `tls` の `client_auth`
-  https://caddyserver.com/docs/caddyfile/directives/tls 、Debian 13 の caddy 2.6.2-12+deb13u1 https://packages.debian.org/trixie/caddy
+  https://caddyserver.com/docs/caddyfile/directives/tls 、Caddy の入れ方は `kanri/caddy/docs/manual.adoc`
 * Debian 13 の部品: slapd 2.6.10+dfsg-1、lemonldap-ng 2.21.2+ds-1+deb13u4、dovecot-ldap と dovecot-auth-lua と dovecot-sqlite
   1:2.4.1+dfsg1-6+deb13u7(https://packages.debian.org/trixie/ の各部品)、zitadel/oidc の部品
   https://packages.debian.org/trixie/golang-github-zitadel-oidc-dev 。kanidm、keycloak、
