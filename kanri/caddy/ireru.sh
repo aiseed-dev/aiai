@@ -2,13 +2,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Put Caddy on the official Caddy apt repository, update it every morning with
 # unattended-upgrades, restart it after an update, and split /etc/caddy/Caddyfile
-# into one file per snippet and per site (wakeru.py, from the same folder).
-# Run as root on the server: sh ireru.sh   (wakeru.py next to it)
+# into one file per snippet and per site (wakeru.py), then put the global options
+# (Caddyfile) and the systemd drop-in (caddy-kanri.conf) in place, all from this folder.
+# Run as root on the server: sh ireru.sh   (the other three files next to it)
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 [ "$(id -u)" = 0 ] || { echo "ireru: run as root"; exit 1; }
-[ -f "$here/wakeru.py" ] || { echo "ireru: wakeru.py is not next to this script"; exit 1; }
+for f in wakeru.py Caddyfile caddy-kanri.conf; do
+    [ -f "$here/$f" ] || { echo "ireru: $f is not next to this script"; exit 1; }
+done
 command -v gpg >/dev/null || apt-get install -y gpg
 
 FPR=65760C51EDEA2017CEA2CA15155B6D79CA56EA34   # Caddy Web Server <contact@caddyserver.com>
@@ -69,5 +72,36 @@ else
     systemctl restart caddy
 fi
 caddy version
+
+echo "== 5. global options and the admin socket"
+mkdir -p /etc/systemd/system/caddy.service.d
+restart=no
+if ! cmp -s "$here/caddy-kanri.conf" /etc/systemd/system/caddy.service.d/kanri.conf; then
+    install -m 644 "$here/caddy-kanri.conf" /etc/systemd/system/caddy.service.d/kanri.conf
+    systemctl daemon-reload
+    restart=yes
+fi
+if cmp -s "$here/Caddyfile" /etc/caddy/Caddyfile; then
+    echo "ireru: the global options are the same"
+    [ "$restart" = no ] || systemctl restart caddy
+else
+    keep=/etc/caddy/Caddyfile.mae-$(date +%Y%m%d-%H%M%S)
+    cp -a /etc/caddy/Caddyfile "$keep"
+    cat "$here/Caddyfile" > /etc/caddy/Caddyfile
+    if ! runuser -u caddy -- env HOME=/var/lib/caddy caddy validate \
+            --config /etc/caddy/Caddyfile --adapter caddyfile > "$work/validate.log" 2>&1; then
+        tail -5 "$work/validate.log"
+        cp -a "$keep" /etc/caddy/Caddyfile
+        echo "ireru: caddy does not accept the global options; put the old ones back"
+        exit 1
+    fi
+    echo "ireru: put the global options in place (the old ones are in $keep)"
+    systemctl restart caddy
+fi
 sleep 3
 systemctl is-active caddy
+if curl -s --max-time 3 -o /dev/null http://localhost:2019/config/; then
+    echo "ireru: the admin API still answers on localhost:2019"
+    exit 1
+fi
+timeout 60 systemctl reload caddy && echo "ireru: localhost:2019 is closed and reload works"

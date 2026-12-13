@@ -4,4 +4,6 @@ deb2 の Web の入口の Caddy を、Caddy の公式の置き場から入れ、
 
 - [マニュアル](docs/manual.adoc): 入れる、サイトを足す、穴が公表されたとき、元に戻す
 - `ireru.sh`: 入れる、新しくする(root で打つ)
+- `Caddyfile`: deb2 の全体の設定(管理の口を閉じる、古い接続を待つ時間、Cloudflare の番地)。直すのはここで、`ireru.sh` が置く
+- `caddy-kanri.conf`: 管理のソケットのフォルダーを作る systemd の追加の設定
 - `wakeru.py`: 1 つの Caddyfile を、共通の部品とサイトごとのファイルに分ける。分ける前と後を JSON にして比べ、違えば元に戻す(標準ライブラリだけ)

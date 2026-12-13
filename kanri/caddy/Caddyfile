@@ -1,0 +1,23 @@
+# /etc/caddy/Caddyfile on deb2: global options only. Snippets and sites are one file each.
+# Put in place by kanri/caddy/ireru.sh; change it here, not on the server (kanri/caddy/docs/manual.adoc).
+
+{
+	# The admin API only on a unix socket only the caddy user can open, not on localhost:2019,
+	# where any process on the machine could replace the whole config. caddy reload reads this address.
+	admin unix//run/caddy/admin.sock|0200
+	# Do not wait for ever for old connections (the Flet screens keep WebSockets open) on reload.
+	grace_period 10s
+	auto_https disable_redirects
+	servers {
+		timeouts {
+			read_header 10s read_body 5m idle 2m
+		}
+		# Cloudflare's ranges, https://www.cloudflare.com/ips/
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+import /etc/caddy/snippets/*.caddy
+
+import /etc/caddy/sites/*.caddy

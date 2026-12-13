@@ -13,7 +13,8 @@ deb2 の Web の入口(Caddy)を、入れる、直す、穴が公表されたと
 | 入れる元 | Caddy の公式の置き場(`dl.cloudsmith.io/public/caddy/stable`)。Debian の部品は使わない
 | 更新 | 毎朝の自動の更新(unattended-upgrades)が、Caddy の置き場からも入れる
 | 動かし直し | 更新で Caddy の本体が置き替わったら、apt のあとで自動で動かし直す
-| 設定 | `/etc/caddy/Caddyfile` は全体の設定だけ。共通の部品は `/etc/caddy/snippets/<名前>.caddy`、サイトは `/etc/caddy/sites/<名前>.caddy` に 1 つずつ
+| 管理の口 | `localhost:2019` には開かず、Caddy の利用者だけが開ける unix のソケット(`/run/caddy/admin.sock`)にする。`localhost:2019` では、機械の中のどのプログラムからも設定を丸ごと入れ替えられるため
+| 設定 | `/etc/caddy/Caddyfile` は全体の設定だけで、正はこの置き場の `Caddyfile`。共通の部品は `/etc/caddy/snippets/<名前>.caddy`、サイトは `/etc/caddy/sites/<名前>.caddy` に 1 つずつ
 |===
 
 Debian の部品を使わない訳:
@@ -35,7 +36,7 @@ Debian の caddy から移すときも、Caddy の無い機械に初めて入れ
 [source,bash]
 ----
 mkdir -p /tmp/caddy && cd /tmp/caddy
-for f in ireru.sh wakeru.py; do curl -fsSLO https://raw.githubusercontent.com/aiseed-dev/aiai/main/kanri/caddy/$f; done
+for f in ireru.sh wakeru.py Caddyfile caddy-kanri.conf; do curl -fsSLO https://raw.githubusercontent.com/aiseed-dev/aiai/main/kanri/caddy/$f; done
 sudo sh ireru.sh
 ----
 
@@ -46,13 +47,19 @@ sudo sh ireru.sh
 . **設定を分ける(`wakeru.py`)。** 前の設定と分けた設定を JSON にして比べ、違えば元に戻して止まります。
   前のファイルは `/etc/caddy.mae-wakeru-<日時>` に写します。分けた物の名前が `wakeru: wrote …` で出ます。
 . **新しい版で設定を確かめる。** 入れる前に、新しい Caddy に設定を読ませます。読めなければ、何も変えずに止まります。
-. **入れる。** 入れると、Caddy が新しい版で動き直します。最後に `caddy version` と `active` が出れば済みです。
+. **入れる。** 入れると、Caddy が新しい版で動き直します。
+. **全体の設定を置く。** この置き場の `Caddyfile` が今の物と違えば、置き替えて確かめ、動かし直します。読めなければ元に戻して止まります。
+  最後に `localhost:2019` が閉じたことと、読み込み直しが戻ることを確かめます。`active` と
+  `ireru: localhost:2019 is closed and reload works` が出れば済みです。
 
 もう一度打っても困りません。分け終わった設定は分けず、新しい版が無ければ入れません。
 
 入れたら、ブラウザーで deb2 のサイトが開くことを見ます。
 
 == 3. サイトを足す、直す
+
+全体の設定(タイムアウト、Cloudflare の番地など)を変えるときは、deb2 ではなく、この置き場の `Caddyfile` を直してコミットし、
+2 の命令を打ちます。
 
 . `/etc/caddy/sites/<名前>.caddy` を置くか、直します。Cloudflare の後ろのサイトは、頭に `import cf` を書きます。
 . Caddy の利用者で確かめます(root で確かめると、記録のファイルが root の物になり、Caddy が動けなくなります)。
@@ -68,7 +75,7 @@ sudo -u caddy env HOME=/var/lib/caddy caddy validate --config /etc/caddy/Caddyfi
 sudo systemctl reload caddy
 ----
 
-読み込み直しが戻らないときは、`sudo systemctl restart caddy` で動かし直します。
+古い接続は 10 秒待って切ります(`grace_period`)。Flet の画面は、つなぎ直します。
 
 == 4. 穴が公表されたとき
 
@@ -132,7 +139,8 @@ sudo apt-get install caddy=<版>
 | `/etc/apt/preferences.d/caddy` | caddy は Caddy の置き場からだけ入れる
 | `/etc/apt/apt.conf.d/52unattended-upgrades-caddy` | 毎朝の自動の更新に、Caddy の置き場を足す
 | `/etc/apt/apt.conf.d/80caddy-restart` | apt のあと、本体が置き替わっていれば Caddy を動かし直す
-| `/etc/caddy/Caddyfile` | 全体の設定と、2 つの `import` だけ
+| `/etc/systemd/system/caddy.service.d/kanri.conf` | 管理のソケットを置くフォルダー(`/run/caddy`)を作る
+| `/etc/caddy/Caddyfile` | 全体の設定と、2 つの `import` だけ(この置き場の `Caddyfile`)
 | `/etc/caddy/snippets/*.caddy` | 共通の部品(`cf` など)
 | `/etc/caddy/sites/*.caddy` | サイトを 1 つずつ
 |===
