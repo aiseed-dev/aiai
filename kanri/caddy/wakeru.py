@@ -101,15 +101,17 @@ def adapt(path):
 AUTO = re.compile(r"(log|group|srv)\d+")  # names caddy numbers in the order it meets them
 
 
-def normal(j):
+def normal(j, etc):
     """The adapted JSON with the order of sites taken out: sites now come from files in name
     order, which may change the order of routes and the numbered names caddy gives to
-    servers (srv0), handle groups (group0) and loggers (log0)."""
+    servers (srv0), handle groups (group0) and loggers (log0). file_server also hides every
+    config file caddy read, so its "hide" list grows with the new files; those are left out."""
     def walk(x):
         if isinstance(x, dict):
             if x and all(AUTO.fullmatch(k) for k in x):  # e.g. "servers": {"srv0": …}
                 x = {"#": list(x.values())}
-            return {k: walk(v) for k, v in x.items()}
+            return {k: walk([h for h in v if not str(h).startswith(etc + "/")] if k == "hide" and isinstance(v, list) else v)
+                    for k, v in x.items()}
         if isinstance(x, list):
             return sorted((walk(v) for v in x), key=lambda v: json.dumps(v, sort_keys=True, ensure_ascii=False))
         if isinstance(x, str) and AUTO.fullmatch(x):
@@ -179,7 +181,7 @@ def main():
             imports.append(body)
     new_main = HEAD + "".join(globals_) + f"\nimport {snip_glob}\n" + "".join(imports) + f"\nimport {sites_glob}\n" + tail
 
-    before = None if a.no_caddy else normal(adapt(main_file))
+    before = None if a.no_caddy else normal(adapt(main_file), etc)
     keep = f"{etc}.mae-wakeru-{time.strftime('%Y%m%d-%H%M%S')}"
     subprocess.run(["cp", "-a", etc, keep], check=True)  # cp -a keeps the owners of the keys
     made, written = [], []
@@ -199,7 +201,7 @@ def main():
         with open(main_file, "w", encoding="utf-8") as f:
             f.write(new_main)
         if not a.no_caddy:
-            after = normal(adapt(main_file))
+            after = normal(adapt(main_file), etc)
             if after != before:
                 print("wakeru: where they differ (paths only):", file=sys.stderr)
                 for w in where(before, after):
