@@ -62,6 +62,8 @@ aiai は「AI 時代の AI 活用法」です。個人が、自分の AI と一�
   OSS と AI で作る。本人の事業の Web サイト(`website/`)は静的なページなので、Cloudflare Pages で
   公開する(GitHub Pages は使わない)。aiai のサイトとアプリ(`site/`)は、Flet の画面を出すので、
   自分で持つサーバー(家の deb2。2026-12-12 に Google Cloud の VM から移した)で出す
+- deb2 の管理(Caddy、メール、控え、ファイルの共有、AI の鍵、検査の記録)は、aiai で受け持つ(2026-12-14 に本人が決めた)。
+  公開できる手順は `kanri/` に、家の番地や台帳のような値は `~/ops` に置く
 - 記録を残す物(`genba/` の写真の当たり外れなど)は、aiai の
   アプリ(`site/app/`)の画面にする
 - officework とは完全に独立させる。aiai は、公開されている officework を使う側で、officework の
