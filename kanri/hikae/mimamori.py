@@ -9,6 +9,12 @@
     hikae-mimamori miru      every morning at 5 (hikae-mimamori.timer): if no successful
                              hikae-daily came in since yesterday 5:00, mail. On Mondays,
                              mail the week, so a silent watcher is noticed too.
+    hikae-mimamori shuu      print the week's report (what Monday's mail says), mail nothing.
+
+The week's report also says who got into deb2 and how often (mail, SFTP, SSH), how many
+tries were refused, and how the web sites were asked (Caddy's access logs), so the
+person sees the server's security and its backups in one mail. Only counts and account
+names go in, no addresses of the other side.
 
 The address to mail is the one line of /etc/hikae/ate. Mail goes through the local
 Postfix (/usr/sbin/sendmail), so it stays on this server.
@@ -18,7 +24,13 @@ are readable by everyone on deb2 (they hold times, results and rsync's log, no s
 and ai-readonly lets the AI's ssh `cat` them. The morning check adds its own row
 ("hikae-mimamori ok" or "alert"), so the AI also sees that the watcher ran.
 """
+import collections
 import datetime as dt
+import glob
+import grp
+import gzip
+import ipaddress
+import json
 import os
 import re
 import subprocess
@@ -64,12 +76,12 @@ def now():
     return dt.datetime.now().astimezone().replace(microsecond=0)
 
 
-def mail(subject, body):
+def mail(subject, body, prefix="控え: "):
     with open(ATE, encoding="utf-8") as f:
         ate = f.read().strip()
     msg = EmailMessage()
     msg["To"] = ate
-    msg["Subject"] = "控え: " + subject
+    msg["Subject"] = prefix + subject
     msg.set_content(body)
     subprocess.run(["/usr/sbin/sendmail", "-t", "-oi"], input=msg.as_bytes(), check=True)
 
@@ -128,7 +140,7 @@ def nights(rows, since):
     return [(w, u, r) for w, u, r in rows if w >= since]
 
 
-def week_report(t, rows):
+def backup_part(t, rows):
     start = t - dt.timedelta(days=7)
     week = [(w, u, r) for w, u, r in nights(rows, start) if u in NAMES]
     done = [w for w, u, r in week if u == "hikae-daily" and r == "success"]
@@ -136,27 +148,215 @@ def week_report(t, rows):
     first = [w for w, u, r in rows if u == "hikae-daily"]
     kurabe = [w for w, u, r in rows if u == "hikae-kurabe" and r == "success"]
 
-    subject = f"この 1 週間に、写しを {len(done)} 回取りました"
-    if bad:
-        subject += f"(うまくいかなかった仕事が {len(bad)} つ)"
-    out = ["メールの箱とファイルの共有を、控えの機械が毎晩 3 時に写しています。この 1 週間の結果です。", ""]
+    out = ["■ 控え(メールの箱とファイルの共有を、控えの機械が毎晩 3 時に写します)"]
     days = "、".join(f"{w:%m-%d}" for w in done)
     out.append(f"毎晩の写し: {len(done)} 回できました" + (f"({days})。" if done else "。"))
     if first and first[0] > start:
         out.append(f"写し始めたのは {first[0]:%m-%d} です。それより前の夜は数えていません。")
-    out.append("")
     if bad:
         out.append("うまくいかなかった仕事:")
         out += ["  " + line(w, u, r) for w, u, r in bad]
-        out += [f"直し方は {MANUAL} にあります。", ""]
+        out.append(f"直し方は {MANUAL} にあります。")
     if kurabe:
         out.append(f"写しと元の突き合わせ: 最後は {kurabe[-1]:%m-%d} で、合っていました。")
         if t - kurabe[-1] > dt.timedelta(days=35):
             out.append("35 日より前なので、突き合わせが動いているかを見てください。")
     else:
         out.append("写しと元の突き合わせ: まだ一度もしていません(月の最初の日曜にします)。")
-    out += ["", "このメールは毎週月曜の朝に届きます。届かない週は、deb2 の見張り(hikae-mimamori)が止まっています。"]
-    return subject, "\n".join(out) + "\n"
+    return len(done), len(bad), out
+
+
+# ---- access: who got in, what was refused, how the sites were asked ----
+
+CADDY_LOGS = "/var/log/caddy"
+SFTP_GROUP = "kyouyuu"
+# Paths that only probes ask for (the same list as tools/kougeki.py)
+PROBE = re.compile(r"\.(env|git|aws|ssh|php|asp|aspx|jsp|cgi|bak|sql|yml|yaml)(\?|$)|/(wp-|xmlrpc|phpmyadmin|admin|console|actuator|"
+                   r"cgi-bin|config|\.well-known/(?!acme)|server-status|telescope|_catalog|login\.action|owa/|ecp/|vendor/|"
+                   r"\.vscode|CLAUDE\.md|AGENTS\.md|copilot-instructions|boaform|HNAP1|manager/html|solr/|jenkins|druid|geoserver)", re.I)
+SSH_OK = re.compile(r"Accepted \S+ for (\S+) from (\S+)")
+SSH_NG = re.compile(r"Invalid user|authenticating user|Failed (?:password|publickey)|Unable to negotiate")
+IMAP_OK = re.compile(r"imap-login: Login: user=<([^>]*)>.*?rip=([^,\s]+)")
+IMAP_NG = re.compile(r"imap-login: .*auth[ _]failed.*?rip=([^,\s]+)")
+SASL_OK = re.compile(r"sasl_username=(\S+)")
+SASL_NG = re.compile(r"\[([^\]]+)\]: SASL \S+ authentication failed")
+
+
+def first_ip(text):
+    for tok in text.split():
+        try:
+            return str(ipaddress.ip_address(tok.strip("[](),")))
+        except ValueError:
+            continue
+    return ""
+
+
+def inside(ip):
+    try:
+        return ipaddress.ip_address(ip).is_private
+    except ValueError:
+        return False
+
+
+def journal(since):
+    """(unit, identifier, message) of the journal since `since`."""
+    out = subprocess.run(["journalctl", "--since", f"@{int(since.timestamp())}", "-o", "json", "--no-pager",
+                          "--output-fields=_SYSTEMD_UNIT,SYSLOG_IDENTIFIER,MESSAGE"],
+                         capture_output=True, timeout=600).stdout
+    for raw in out.splitlines():
+        try:
+            d = json.loads(raw)
+        except ValueError:
+            continue
+        m = d.get("MESSAGE", "")
+        if isinstance(m, list):
+            m = bytes(m).decode("utf-8", "replace")
+        yield d.get("_SYSTEMD_UNIT", ""), d.get("SYSLOG_IDENTIFIER", ""), m or ""
+
+
+def logins(since):
+    sftp = set(grp.getgrnam(SFTP_GROUP).gr_mem) if SFTP_GROUP in {g.gr_name for g in grp.getgrall()} else set()
+    ok = {k: collections.defaultdict(set) for k in ("imap", "smtp", "sftp", "ssh")}
+    n = {k: collections.Counter() for k in ok}
+    ng = {k: [0, set()] for k in ("mail", "ssh")}
+    mails = collections.Counter()
+    for unit, ident, m in journal(since):
+        if ident.startswith("sshd"):
+            g = SSH_OK.search(m)
+            if g:
+                k = "sftp" if g[1] in sftp else "ssh"
+                n[k][g[1]] += 1
+                ok[k][g[1]].add(g[2])
+            elif SSH_NG.search(m):
+                ng["ssh"][0] += 1
+                ng["ssh"][1].add(first_ip(m))
+        elif ident.startswith("dovecot"):
+            g = IMAP_OK.search(m)
+            if g:
+                n["imap"][g[1]] += 1
+                ok["imap"][g[1]].add(g[2])
+            else:
+                g = IMAP_NG.search(m)
+                if g:
+                    ng["mail"][0] += 1
+                    ng["mail"][1].add(g[1])
+        elif ident.startswith("postfix/"):
+            g = SASL_OK.search(m)
+            if g:
+                n["smtp"][g[1]] += 1
+                f = re.search(r"client=\S*\[([^\]]+)\]", m)
+                ok["smtp"][g[1]].add(f[1] if f else "")
+            elif SASL_NG.search(m):
+                ng["mail"][0] += 1
+                ng["mail"][1].add(SASL_NG.search(m)[1])
+            elif ident == "postfix/smtp" and "status=sent" in m:
+                mails["sent"] += 1
+        elif unit == "mail-inbound.service":
+            if m.startswith("渡した"):
+                mails["in"] += 1
+            elif "断った" in m:
+                mails["refused"] += 1
+    return ok, n, ng, mails
+
+
+def where(ips):
+    out = sum(1 for ip in ips if ip and not inside(ip))
+    return f"家の外の {out} か所から" if out else "家の中だけから"
+
+
+def access_part(t):
+    since = t - dt.timedelta(days=7)
+    ok, n, ng, mails = logins(since)
+    out = ["■ 入れた人(パスワードや鍵が合って、入った回数)"]
+    names = (("imap", "メールを読む"), ("smtp", "メールを送る"), ("sftp", "ファイルの共有(SFTP)"), ("ssh", "管理の SSH"))
+    look = []
+    for k, label in names:
+        if not n[k]:
+            out.append(f"{label}: だれも入っていません。")
+            continue
+        out.append(f"{label}: " + "、".join(f"{u} {c} 回({where(ok[k][u])})" for u, c in n[k].most_common()))
+        if k == "ssh":
+            look += [u for u in n[k] if any(ip and not inside(ip) for ip in ok[k][u])]
+    if look:
+        out.append("目を向けること: 家の外から管理の SSH に入った人がいます(" + "、".join(look) + ")。"
+                   "家の外からは入れない決まりなので、本人の作業か確かめてください。")
+    out += ["", "■ 入れなかった試し(パスワードや鍵が合わず、断った回数)",
+            f"メール: {ng['mail'][0]:,} 回({len(ng['mail'][1]):,} か所から)",
+            f"SSH と SFTP: {ng['ssh'][0]:,} 回({len(ng['ssh'][1]):,} か所から)",
+            "", "■ メールの出入り",
+            f"受けたメール: {mails['in']:,} 通(受け口で断った {mails['refused']:,} 通)、外に出したメール: {mails['sent']:,} 通",
+            "", "■ Web(Caddy が記録を書いているサイト。Cloudflare が覚えて返した分は入りません)"]
+    out += web_part(since)
+    return ng["mail"][0] + ng["ssh"][0], look, out
+
+
+def caddy_rows(since):
+    ts = since.timestamp()
+    for path in sorted(glob.glob(CADDY_LOGS + "/*")):
+        if not os.path.isfile(path):
+            continue
+        if os.path.getmtime(path) < ts:
+            continue
+        opener = gzip.open if path.endswith(".gz") else open
+        try:
+            with opener(path, "rt", encoding="utf-8", errors="replace") as f:
+                for raw in f:
+                    if not raw.startswith("{"):
+                        continue
+                    try:
+                        r = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if r.get("ts", 0) >= ts and isinstance(r.get("request"), dict):
+                        yield r
+        except OSError:
+            continue
+
+
+def page(uri):
+    path = uri.split("?", 1)[0]
+    last = path.rsplit("/", 1)[-1]
+    return path.endswith("/") or last.endswith(".html") or "." not in last
+
+
+def web_part(since):
+    hosts = collections.defaultdict(lambda: {"n": 0, "page": collections.Counter(), "404": 0, "5xx": 0, "probe": 0})
+    for r in caddy_rows(since):
+        req = r["request"]
+        h = hosts[req.get("host", "")]
+        uri, status = req.get("uri", ""), int(r.get("status", 0) or 0)
+        h["n"] += 1
+        if PROBE.search(uri):
+            h["probe"] += 1
+        elif status == 404:
+            h["404"] += 1
+        elif status >= 500:
+            h["5xx"] += 1
+        elif status == 200 and req.get("method") == "GET" and page(uri):
+            h["page"][uri.split("?", 1)[0]] += 1
+    if not hosts:
+        return ["(この 7 日の記録がありません)"]
+    out = []
+    for host, h in sorted(hosts.items(), key=lambda x: -x[1]["n"]):
+        out.append(f"{host or '(名前なし)'}: 要求 {h['n']:,}、読まれたページ {sum(h['page'].values()):,}、"
+                   f"見つからない {h['404']:,}、穴を探す要求 {h['probe']:,}、サーバーの誤り {h['5xx']:,}")
+        top = h["page"].most_common(5)
+        if top:
+            out.append("  よく読まれたページ: " + "、".join(f"{u} {c:,}" for u, c in top))
+        if h["5xx"]:
+            out.append("  目を向けること: サーバーの誤り(5xx)が出ています。そのサイトの記録を見てください。")
+    return out
+
+
+def week_report(t, rows):
+    done, bad, backup = backup_part(t, rows)
+    tries, look, access = access_part(t)
+    subject = f"この 1 週間: 写し {done} 回、入れなかった試し {tries:,} 回"
+    if bad or look:
+        subject += "(目を向けることがあります)"
+    head = [f"deb2 の {t - dt.timedelta(days=7):%m-%d} から {t:%m-%d} までの報告です。", ""]
+    tail = ["", "このメールは毎週月曜の朝に届きます。届かない週は、deb2 の見張り(hikae-mimamori)が止まっています。"]
+    return subject, "\n".join(head + access + [""] + backup + tail) + "\n"
 
 
 def miru():
@@ -174,12 +374,16 @@ def miru():
              f"直し方は {MANUAL} にあります。\n\n"
              f"最近の知らせ:\n{seen}\n")
     if t.weekday() == 0:
-        mail(*week_report(t, rows))
+        mail(*week_report(t, rows), prefix="deb2: ")
     return 0
 
 
 def main():
     what = sys.argv[1] if len(sys.argv) > 1 else ""
+    if what == "shuu":
+        subject, body = week_report(now(), read_kiroku())
+        print("件名: deb2: " + subject + "\n\n" + body)
+        return 0
     if what not in ("uketoru", "miru"):
         print(__doc__)
         return 2

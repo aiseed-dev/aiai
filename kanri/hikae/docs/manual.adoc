@@ -148,7 +148,8 @@ sudo systemctl enable --now hikae-nemuru.timer
 
 人が毎朝見に行く必要はありません。deb2 の見張りが、次のメールを出します。
 
-* *毎週月曜の「この 1 週間に、写しを … 回取りました」。* 困ったことが無くても届きます。届かない週は、deb2 の見張りが止まっています。deb2 で
+* *毎週月曜の「deb2: この 1 週間: 写し … 回、入れなかった試し … 回」。* 入れた人、断った試し、Web、控えの結果を書きます。
+  「目を向けること」があれば、件名にそう出ます。困ったことが無くても届きます。届かない週は、deb2 の見張りが止まっています。deb2 で
   `systemctl list-timers hikae-mimamori.timer` と `sudo journalctl -u hikae-mimamori -n 30 --no-pager` を見ます。
 * *「昨夜の写しがありません」。* 控えの機械が起きなかったか、止まっているか、deb2 に繋がりません。控えの機械の
   電源を入れ、`systemctl list-timers 'hikae-*'` と `sudo journalctl -u hikae-daily -n 50 --no-pager` を見ます。
