@@ -34,6 +34,30 @@ KEEP = 400
 SUBJECT = re.compile(r"^(hikae-[a-z]+)(?:\.service)?: ([a-z-]+)")
 UNITS = ("hikae-daily", "hikae-weekly", "hikae-monthly", "hikae-kurabe")
 MANUAL = "aiai の kanri/hikae/docs/manual.adoc の 2"
+# what each job is, in the words of the person who reads the mail
+NAMES = {
+    "hikae-daily": "毎晩の写し",
+    "hikae-weekly": "週の写し(日曜)",
+    "hikae-monthly": "月の写し(1 日)",
+    "hikae-kurabe": "写しと元の突き合わせ(月の最初の日曜)",
+}
+RESULTS = {
+    "success": "できました",
+    "timeout": "時間内に終わりませんでした",
+    "signal": "途中で止められました",
+}
+
+
+def name(unit):
+    return NAMES.get(unit, unit)
+
+
+def kekka(result):
+    return RESULTS.get(result, "うまくいきませんでした")
+
+
+def line(w, u, r):
+    return f"{w:%m-%d %H:%M} {name(u)}: {kekka(r)}"
 
 
 def now():
@@ -93,13 +117,46 @@ def uketoru():
     if unit in UNITS:
         write_file(f"{DIR}/{unit}.txt", f"{t.isoformat()}\n{data}")
     if result != "success":
-        mail(f"{unit} が {result} で終わりました",
-             f"{first.strip()}\n\n控えの機械の記録:\n\n{body}\n\n見方は {MANUAL}。\n")
+        mail(f"{name(unit)}が、うまくいきませんでした",
+             f"控えの機械の「{name(unit)}」が、{kekka(result)}。\n"
+             f"直し方は {MANUAL} にあります。下は、控えの機械の記録です。\n\n"
+             f"{first.strip()}\n{body}\n")
     return 0
 
 
 def nights(rows, since):
     return [(w, u, r) for w, u, r in rows if w >= since]
+
+
+def week_report(t, rows):
+    start = t - dt.timedelta(days=7)
+    week = [(w, u, r) for w, u, r in nights(rows, start) if u in NAMES]
+    done = [w for w, u, r in week if u == "hikae-daily" and r == "success"]
+    bad = [(w, u, r) for w, u, r in week if r != "success"]
+    first = [w for w, u, r in rows if u == "hikae-daily"]
+    kurabe = [w for w, u, r in rows if u == "hikae-kurabe" and r == "success"]
+
+    subject = f"この 1 週間に、写しを {len(done)} 回取りました"
+    if bad:
+        subject += f"(うまくいかなかった仕事が {len(bad)} つ)"
+    out = ["メールの箱とファイルの共有を、控えの機械が毎晩 3 時に写しています。この 1 週間の結果です。", ""]
+    days = "、".join(f"{w:%m-%d}" for w in done)
+    out.append(f"毎晩の写し: {len(done)} 回できました" + (f"({days})。" if done else "。"))
+    if first and first[0] > start:
+        out.append(f"写し始めたのは {first[0]:%m-%d} です。それより前の夜は数えていません。")
+    out.append("")
+    if bad:
+        out.append("うまくいかなかった仕事:")
+        out += ["  " + line(w, u, r) for w, u, r in bad]
+        out += [f"直し方は {MANUAL} にあります。", ""]
+    if kurabe:
+        out.append(f"写しと元の突き合わせ: 最後は {kurabe[-1]:%m-%d} で、合っていました。")
+        if t - kurabe[-1] > dt.timedelta(days=35):
+            out.append("35 日より前なので、突き合わせが動いているかを見てください。")
+    else:
+        out.append("写しと元の突き合わせ: まだ一度もしていません(月の最初の日曜にします)。")
+    out += ["", "このメールは毎週月曜の朝に届きます。届かない週は、deb2 の見張り(hikae-mimamori)が止まっています。"]
+    return subject, "\n".join(out) + "\n"
 
 
 def miru():
@@ -110,22 +167,14 @@ def miru():
     good = any(u == "hikae-daily" and r == "success" for _, u, r in last)
     write_row(t, "hikae-mimamori", "ok" if good else "alert")
     if not good:
-        seen = "\n".join(f"{w:%m-%d %H:%M} {u} {r}" for w, u, r in rows[-8:]) or "(報告がまだ一度もありません)"
+        seen = "\n".join([line(w, u, r) for w, u, r in rows if u in NAMES][-8:]) or "(知らせがまだ一度もありません)"
         mail("昨夜の写しがありません",
-             f"{since:%m-%d %H:%M} からあと、hikae-daily の success の報告が来ていません。\n"
-             "控えの機械が起きなかった、HDD がつながっていない、deb2 に繋がらない、のどれかです。\n\n"
-             f"最近の報告:\n{seen}\n\n見方は {MANUAL}。\n")
+             f"{since:%m-%d %H:%M} からあと、控えの機械から「毎晩の写しができました」の知らせが来ていません。\n"
+             "控えの機械が起きなかった、HDD がつながっていない、deb2 に繋がらない、のどれかです。\n"
+             f"直し方は {MANUAL} にあります。\n\n"
+             f"最近の知らせ:\n{seen}\n")
     if t.weekday() == 0:
-        week = nights(rows, t - dt.timedelta(days=7))
-        ok = sum(1 for _, u, r in week if u == "hikae-daily" and r == "success")
-        kurabe = [w for w, u, r in rows if u == "hikae-kurabe" and r == "success"]
-        lines = [f"{w:%m-%d %H:%M} {u} {r}" for w, u, r in week]
-        note = f"最後に比べて合っていたのは {kurabe[-1]:%Y-%m-%d} です。" if kurabe else "比べて合っていた報告は、まだありません。"
-        if kurabe and t - kurabe[-1] > dt.timedelta(days=35):
-            note += "35 日より前なので、hikae-kurabe を見てください。"
-        mail(f"週の報告(7 夜のうち {ok} 夜 写せた)",
-             "このメールは毎週月曜に届きます。届かない週は、deb2 の見張り(hikae-mimamori)が止まっています。\n\n"
-             f"{note}\n\n" + ("\n".join(lines) or "(この 7 日、報告がありません)") + "\n")
+        mail(*week_report(t, rows))
     return 0
 
 

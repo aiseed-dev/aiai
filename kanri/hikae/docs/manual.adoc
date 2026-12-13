@@ -148,15 +148,15 @@ sudo systemctl enable --now hikae-nemuru.timer
 
 人が毎朝見に行く必要はありません。deb2 の見張りが、次のメールを出します。
 
-* *毎週月曜の「週の報告」。* 困ったことが無くても届きます。届かない週は、deb2 の見張りが止まっています。deb2 で
+* *毎週月曜の「この 1 週間に、写しを … 回取りました」。* 困ったことが無くても届きます。届かない週は、deb2 の見張りが止まっています。deb2 で
   `systemctl list-timers hikae-mimamori.timer` と `sudo journalctl -u hikae-mimamori -n 30 --no-pager` を見ます。
 * *「昨夜の写しがありません」。* 控えの機械が起きなかったか、止まっているか、deb2 に繋がりません。控えの機械の
   電源を入れ、`systemctl list-timers 'hikae-*'` と `sudo journalctl -u hikae-daily -n 50 --no-pager` を見ます。
   電源が入っていたのに起きなかった夜が続くときは、1.7 の目覚ましを試します。
-* *「hikae-daily が failed で終わりました」。* 本文の記録に `mountpoint` が出ていれば、HDD がつながっていません。
+* *「毎晩の写しが、うまくいきませんでした」(週の写し、月の写しも同じ)。* 本文の記録に `mountpoint` が出ていれば、HDD がつながっていません。
   `sudo mount /srv/hikae` を試し、つながらなければ HDD を見ます。`ssh` や `rsync` の誤りが出ていれば、deb2 が
   止まっているか、鍵の縛りが替わっています。1.4 の `--list-only` を打って確かめます。
-* *「hikae-kurabe が … で終わりました」。* 比べて NG が出ました。本文に名前の出たファイルを、写しと deb2 で
+* *「写しと元の突き合わせ(月の最初の日曜)が、うまくいきませんでした」。* 比べて NG が出ました。本文に名前の出たファイルを、写しと deb2 で
   見比べます。
 * *「見張りが止まりました」。* 本文の誤りを読み、`mimamori.py` を直します。
 
