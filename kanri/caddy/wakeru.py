@@ -98,22 +98,49 @@ def adapt(path):
     return json.loads(r.stdout)
 
 
+AUTO = re.compile(r"(log|group|srv)\d+")  # names caddy numbers in the order it meets them
+
+
 def normal(j):
     """The adapted JSON with the order of sites taken out: sites now come from files in name
-    order, which may change the order of routes and the names of loggers (log0, log1, ...)."""
-    logs = j.get("logging", {}).get("logs")
-    if isinstance(logs, dict):
-        j["logging"]["logs"] = {"default": logs.pop("default", None), "others": list(logs.values())}
-
+    order, which may change the order of routes and the numbered names caddy gives to
+    servers (srv0), handle groups (group0) and loggers (log0)."""
     def walk(x):
         if isinstance(x, dict):
+            if x and all(AUTO.fullmatch(k) for k in x):  # e.g. "servers": {"srv0": …}
+                x = {"#": list(x.values())}
             return {k: walk(v) for k, v in x.items()}
         if isinstance(x, list):
             return sorted((walk(v) for v in x), key=lambda v: json.dumps(v, sort_keys=True, ensure_ascii=False))
-        if isinstance(x, str) and re.fullmatch(r"log\d+", x):
-            return "log#"
+        if isinstance(x, str) and AUTO.fullmatch(x):
+            return "#"
         return x
+    logs = j.get("logging", {}).get("logs")
+    if isinstance(logs, dict):
+        j["logging"]["logs"] = {"default": logs.pop("default", None), "others": list(logs.values())}
     return walk(j)
+
+
+def where(a, b, path="", out=None):
+    """Paths (no values: configs may hold secrets) where two normalized configs differ."""
+    out = [] if out is None else out
+    if len(out) >= 15:
+        return out
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in sorted(set(a) | set(b)):
+            if k not in a or k not in b:
+                out.append(f"{path}/{k} ({'only before' if k in a else 'only after'})")
+            elif a[k] != b[k]:
+                where(a[k], b[k], f"{path}/{k}", out)
+    elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        for i, (x, y) in enumerate(zip(a, b)):
+            if x != y:
+                where(x, y, f"{path}[{i}]", out)
+    elif isinstance(a, list) and isinstance(b, list):
+        out.append(f"{path} (list of {len(a)} before, {len(b)} after)")
+    else:
+        out.append(path or "/")
+    return out
 
 
 def main():
@@ -174,6 +201,9 @@ def main():
         if not a.no_caddy:
             after = normal(adapt(main_file))
             if after != before:
+                print("wakeru: where they differ (paths only):", file=sys.stderr)
+                for w in where(before, after):
+                    print("  " + w, file=sys.stderr)
                 die("the split config is not the same as before; nothing kept")
     except BaseException:
         for path in written:
