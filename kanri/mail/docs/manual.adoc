@@ -56,7 +56,7 @@ sudo journalctl -u mail-inbound --since today
 ----
 +
 `渡した: … バイト` が、1 通ごとに出ます。宛先と送り主は、書いていません。`Dovecot に渡せない` は、Dovecot が
-止まっています。
+止まっています。`添付を断った: .exe` などは、プログラムが動く添付で断った物です。送り主には断りが返っています。
 . *deb2 の Dovecot。*
 +
 [source,bash]

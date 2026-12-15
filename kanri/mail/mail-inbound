@@ -11,13 +11,20 @@ The outcome goes back in the response header X-Mail-Inbound; the Worker looks at
   rejected           Dovecot refused the sender or the body permanently (refused permanently as well)
   (none)             everything else: wrong token, Dovecot down, a temporary refusal, and so on.
                      The Worker fails, and the sending server tries again later
+Attachments that run programs are refused (rejected), so the sender is told: programs and scripts,
+disk images, Office files with macros, and zip files that hold one of these, have a password, or
+cannot be read. Only the file names are looked at; the mail is not scanned for known viruses.
 Only the standard library is used.
 """
+import email
+import email.policy
 import hmac
+import io
 import os
 import smtplib
 import sys
 import threading
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LISTEN = ("127.0.0.1", int(os.environ.get("LISTEN_PORT", "8025")))
@@ -36,6 +43,58 @@ def address(value):
     if any(c in BAD_CHARS or ord(c) < 0x20 for c in value):
         return None
     return value
+
+
+# file name endings that run a program or carry one
+REFUSED = (".exe", ".scr", ".js", ".vbs", ".bat", ".cmd", ".ps1", ".msi", ".lnk", ".hta", ".jar",
+           ".iso", ".img",
+           ".docm", ".xlsm", ".pptm", ".dotm", ".xlam")
+
+
+def refused_name(name):
+    """The refused ending of a file name, or None."""
+    name = name.strip().lower().rstrip(". ")
+    return next((e for e in REFUSED if name.endswith(e)), None)
+
+
+def refused_zip(data, depth=0):
+    """Why a zip file is refused, or None. Looks inside zip files in it, two levels deep."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for i in z.infolist():
+                if i.flag_bits & 0x1:
+                    return "パスワード付きの zip"
+                if i.file_size > MAX_BYTES:
+                    return "中が大きすぎる zip"
+                bad = refused_name(i.filename)
+                if bad:
+                    return f"zip の中の {bad}"
+                if i.filename.lower().endswith(".zip"):
+                    if depth >= 2:
+                        return "zip の中の zip が深すぎる"
+                    why = refused_zip(z.read(i), depth + 1)
+                    if why:
+                        return why
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError, EOFError, ValueError):
+        return "読めない zip"
+    return None
+
+
+def refused_attachment(raw):
+    """Why the mail is refused for an attachment, or None. Never says the file name."""
+    msg = email.message_from_bytes(raw, policy=email.policy.default)
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        name = part.get_filename() or ""
+        bad = refused_name(name)
+        if bad:
+            return bad
+        if name.lower().endswith(".zip") or part.get_content_type() in ("application/zip", "application/x-zip-compressed"):
+            why = refused_zip(part.get_payload(decode=True) or b"")
+            if why:
+                return why
+    return None
 
 
 def log(text):
@@ -80,6 +139,10 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(size)
         if len(raw) != size:
             return self.reply(400, None)
+        why = refused_attachment(raw)
+        if why:
+            log(f"添付を断った: {why}")
+            return self.reply(422, "rejected")
         options = [] if (mail_from + rcpt).isascii() else ["SMTPUTF8"]
         try:
             with smtplib.LMTP(*LMTP, timeout=60) as s:

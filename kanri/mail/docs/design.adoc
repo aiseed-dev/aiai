@@ -31,6 +31,11 @@ Postfix、Dovecot、OpenDKIM、certbot は、どれも Debian から入り、セ
 * *受けるのは、Cloudflare です。* MX は Cloudflare を指します。Cloudflare は、SPF と DKIM のどちらも通らない物と、
   DMARC の決まりで断る物を、そこで断ります。通った物を、Worker(`worker.js`)が、Web のサイトと同じ 443 の道で、
   deb2 の受け口(`mail-inbound`)に渡します。受け口は、Dovecot に LMTP で渡します。
+* *プログラムが動く添付は、受け口で断ります*(2026-12-15 に本人が決めた)。プログラムと台本(`.exe` `.scr` `.js`
+  `.vbs` `.bat` `.cmd` `.ps1` `.msi` `.lnk` `.hta` `.jar`)、ディスクの像(`.iso` `.img`)、マクロ入りの Office
+  (`.docm` `.xlsm` `.pptm` `.dotm` `.xlam`)と、それを中に持つ zip、パスワード付きの zip、読めない zip です。見るのは
+  ファイルの名前だけです。ウイルスの見本と比べる検査(ClamAV など)は、知られた物しか見つけず、見本の毎日の更新と、
+  常に動く物が 1 つ増えるので、入れません。断ると、Worker が送り主に断りを返します。
 * *家に、25 番の口を開けません。* 家の番地も、MX に出しません。
 * *postmaster@、abuse@ などの別名は、Worker が宛先を書き替えます。* 外からのメールは Postfix を通らないので、
   Postfix の `virtual` は効きません。Worker の変数 `ALIASES` に、別名と、届ける先を置きます。
@@ -164,7 +169,8 @@ systemd が `/etc/mail-inbound/token` から渡します。宛先と送り主は
 (`MAX_AT_ONCE`)、越えた分には 503 を返し、Cloudflare が後で送り直させます。メモリは 512 MB まで(`MemoryMax`)に
 しています。偽の LMTP を相手に、25 MiB を同時に 8 通送って、一番多い時で 320 MB でした(2026-12-08)。
 
-結果は、返事のヘッダー `X-Mail-Inbound` で返し、Worker はこのヘッダーだけを見ます。
+結果は、返事のヘッダー `X-Mail-Inbound` で返し、Worker はこのヘッダーだけを見ます。添付で断ったときは、
+`rejected` です。確かめは `python3 kanri/mail/test_mail_inbound.py` です。
 
 * `delivered`: 渡した。
 * `unknown-recipient`、`rejected`: 宛先が無い、Dovecot が送り主か本文を永久に断った(5xx)、送り主と宛先の形が違う。
