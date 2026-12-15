@@ -255,7 +255,8 @@ def words(value):
         pieces = email.header.decode_header(value)
         if any(isinstance(b, bytes) and cs is not None and not known_charset(cs) for b, cs in pieces):
             return None
-        return str(email.header.make_header(pieces))
+        # handed over by the codec's own name, as Python does not know some names mail programs write (x-sjis)
+        return str(email.header.make_header([(b, known_charset(cs) if cs else cs) for b, cs in pieces]))
     except (UnicodeError, LookupError, email.errors.HeaderParseError):
         return None
 

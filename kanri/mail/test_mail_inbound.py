@@ -181,6 +181,8 @@ class OrdinaryParts(unittest.TestCase):
             self.assertEqual(M.refused_attachment(raw_mail(f"Content-Type: {ct}\r\n\r\nhello".encode())), M.NOT_ALLOWED)
         self.assertLess(time.monotonic() - start, 1)
         self.assertEqual(M.decoded("=?shift_jis?B?grmCtYKr?="), "せしき")
+        self.assertEqual(M.decoded("=?x-sjis?B?grmCtYKr?="), "せしき")
+        self.assertEqual(M.decoded("=?x-euc-jp?B?pLukt6St?="), "せしき")
 
 
 class Refused(unittest.TestCase):
