@@ -200,7 +200,7 @@ aiai のスキルを、自分の書類や仕組みに使うまでの手順です
 ## 12. aiai のアプリ([site](site/))
 
 aiai のアプリは、手引き、使い方、考え方のタブです。手引きを開いて「スキルをコピー」で
-コピーし、自分の AI に貼って使います。くわしい使い方は、利用者マニュアル([tameshi/docs/manual.adoc](tameshi/docs/manual.adoc)、PDF もある)に
+コピーし、自分の AI に貼って使います。くわしい使い方は、利用者マニュアル([site/docs/manual.adoc](site/docs/manual.adoc)、PDF もある)に
 あります。手元で試すには、`python site/make_assets.py` の後に
 `python site/try.py` を動かし、`http://127.0.0.1:8020/` を開きます。
 

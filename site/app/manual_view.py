@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The 使い方 tab of the aiai app: the whole user manual (tameshi/docs/manual.adoc), which
+"""The 使い方 tab of the aiai app: the whole user manual (site/docs/manual.adoc), which
 site/make_assets.py copies into assets/manual/ as Markdown with its figures. The web page 使い方
 (/tsukaikata.html) is the short form of the same manual; the PDF is made by tools/manual_pdf.py.
 """

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Prints the user manual (tameshi/docs/manual.adoc) to tameshi/docs/manual.pdf.
+"""Prints the user manual (site/docs/manual.adoc) to site/docs/manual.pdf.
 
-    python tools/manual_pdf.py [--out tameshi/docs/manual.pdf]
+    python tools/manual_pdf.py [--out site/docs/manual.pdf]
 
 The manual is read as site/make_site.py reads it for the page 使い方 (the same
 AsciiDoc subset), made into one HTML page for A4 (margins of 18 mm, a table of
@@ -23,7 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "site"))
 import make_site  # noqa: E402
 
-DOCS = os.path.join(ROOT, "tameshi", "docs")
+DOCS = os.path.join(ROOT, "site", "docs")
 CHROMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome")
 
 CSS = """

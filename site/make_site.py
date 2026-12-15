@@ -327,7 +327,7 @@ def read_adoc(text, images="images/"):
 
 
 SHOUKAI = os.path.join(ROOT, "shoukai")  # introductions of what is used with aiai: shoukai/<name>.adoc
-MANUAL = os.path.join(ROOT, "tameshi", "docs", "manual.adoc")
+MANUAL = os.path.join(ROOT, "site", "docs", "manual.adoc")
 USAGE_SECTIONS = ("手引きを AI に読ませる", "アプリを作る流れ", "ほかの手引き", "一緒に使う物")
 
 

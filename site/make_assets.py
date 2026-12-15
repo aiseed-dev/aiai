@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Copies what the app (web, or iPhone and Android) carries with it into app/assets/:
 each folder's SKILL.md into skills/, and the
-user manual (tameshi/docs/manual.adoc) as manual/manual.md, in Markdown, with its figures in
+user manual (site/docs/manual.adoc) as manual/manual.md, in Markdown, with its figures in
 manual/images/. Run it before serving or building the app. Only the standard library is used.
 
     python site/make_assets.py
@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 ASSETS = os.path.join(HERE, "app", "assets")
 OUT = os.path.join(ASSETS, "skills")
-DOCS = os.path.join(ROOT, "tameshi", "docs")
+DOCS = os.path.join(ROOT, "site", "docs")
 
 sys.path.insert(0, os.path.join(HERE, "app"))
 from adoc_md import adoc_to_md, join_lines  # noqa: E402

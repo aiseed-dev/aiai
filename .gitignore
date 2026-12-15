@@ -34,9 +34,9 @@ nougyou/keikaku/経営計画の結果.adoc
 *.key
 *.db
 # The user manual's figures, screenshots and PDF are kept
-!tameshi/docs/images/
-!tameshi/docs/images/*.png
-!tameshi/docs/manual.pdf
+!site/docs/images/
+!site/docs/images/*.png
+!site/docs/manual.pdf
 !event/static-site.pdf
 # The pictures of the example app made with aiai (kanri/kougeki)
 !kanri/kougeki/docs/images/
