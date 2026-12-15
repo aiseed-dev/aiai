@@ -259,7 +259,7 @@ def logins(since):
                 mails["in"] += 1
             elif m.startswith("添付を断った: "):
                 mails["refused"] += 1
-                why["refused"][m.split(": ", 1)[1]] += 1
+                why["refused"][refusal(m.split(": ", 1)[1])] += 1
             elif m.startswith("疑わしい: "):
                 why["utagai"][m.split(": ", 1)[1]] += 1
             elif "宛先を断った" in m:
@@ -267,6 +267,16 @@ def logins(since):
             elif m.startswith("受け口の中の誤り") or m.startswith("同時の数の上限"):
                 mails["error"] += 1
     return ok, n, ng, mails, why
+
+
+def refusal(text):
+    """A refusal reason as the weekly mail says it: the attachment kinds the receiver logged in brackets
+    become their endings only (.exe), as a kind's name is written by the sender and is kept in the log only."""
+    head, _, kinds = text.partition("(")
+    if not kinds:
+        return head[:40]
+    ends = {k.rsplit(" ", 1)[-1] for k in kinds.rstrip(")").split("、")}
+    return head[:40] + "(" + "、".join(sorted(e if re.fullmatch(r"\.[a-z0-9]{1,10}|-", e) else "?" for e in ends)) + ")"
 
 
 def where(ips):
