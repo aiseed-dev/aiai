@@ -15,18 +15,27 @@ Only some kinds of attachment pass: pdf, png, jpg, text (txt, adoc, md, csv), Wo
 without macros or outside parts, and zip files that hold only these. The name's ending and the first
 bytes must agree. Everything else is refused (rejected), so the sender is told; so is a mail that can
 be read in two ways. Nothing is compared with known viruses.
+Mail that passes but looks like a trick (a link whose text shows another address, a display name holding
+another address, a PDF with JavaScript or a Launch action) is handed over with the header X-Aiseed-Utagai,
+and Dovecot's Sieve puts it in the folder 疑わしい.
 Only the standard library is used.
 """
 import email
+import email.errors
+import email.header
 import email.policy
 import email.utils
 import hmac
+import html.parser
 import io
 import os
+import re
 import smtplib
 import sys
 import threading
+import urllib.parse
 import zipfile
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LISTEN = ("127.0.0.1", int(os.environ.get("LISTEN_PORT", "8025")))
@@ -189,6 +198,123 @@ def refused_attachment(raw):
     return None
 
 
+# Mail that passes the rules above but looks like a trick is not refused: it gets the header
+# X-Aiseed-Utagai, and Dovecot's Sieve puts it in the folder 疑わしい. A sender who writes the
+# header himself only sends his own mail there.
+MARK = b"X-Aiseed-Utagai"
+SUSPICIOUS = {"link": "見える文字とリンクの行き先が違う", "from": "表示名のアドレスと送り主が違う",
+              "pdf": "開くと動く仕掛けのある PDF"}
+URL_TEXT = re.compile(r"(?:https?://)?((?:[a-z0-9 -￿-]+\.)+[a-z -￿]{2,})(?::\d+)?(?:[/?#]\S*)?",
+                      re.IGNORECASE)
+MAIL_TEXT = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+PDF_ACTION = re.compile(rb"/(?:JavaScript|JS|Launch)(?![A-Za-z0-9])")
+PDF_HEX = re.compile(rb"#([0-9A-Fa-f]{2})")
+PDF_STREAM = re.compile(rb"stream\r?\n")
+PDF_BUDGET = 64 * 1024 * 1024  # bytes unpacked from the streams of one mail, at most
+
+
+def ascii_host(host):
+    """A host name as DNS has it (lower case, punycode), or None if it cannot be one."""
+    try:
+        return host.strip(".").lower().encode("idna").decode()
+    except UnicodeError:
+        return None
+
+
+def same_site(a, b):
+    """True if two hosts are the same, or one is under the other (www.example.jp and example.jp)."""
+    return a == b or a.endswith("." + b) or b.endswith("." + a)
+
+
+class Links(html.parser.HTMLParser):
+    """Finds a link whose visible text is an address that is not where the link goes."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.href, self.text, self.found = None, [], False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.close_link()
+            self.href, self.text = dict(attrs).get("href") or "", []
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            self.close_link()
+
+    def handle_data(self, data):
+        if self.href is not None:
+            self.text.append(data)
+
+    def close_link(self):
+        if self.href is None:
+            return
+        shown = "".join(self.text).strip()
+        m = URL_TEXT.fullmatch(shown)
+        if m:
+            shown_host = ascii_host(m.group(1))
+            try:
+                goes = urllib.parse.urlsplit(self.href.strip()).hostname
+            except ValueError:
+                goes = None
+            goes = ascii_host(goes) if goes else None
+            if shown_host and not (goes and same_site(shown_host, goes)):
+                self.found = True
+        self.href, self.text = None, []
+
+
+def pdf_runs_something(data):
+    """True if a PDF holds JavaScript or a Launch action, also written with #xx escapes or packed in
+    a Flate stream. /OpenAction alone is not counted: most PDFs use it to open at a page."""
+    unpack = lambda b: PDF_HEX.sub(lambda m: bytes([int(m.group(1), 16)]), b)
+    if PDF_ACTION.search(unpack(data)):
+        return True
+    budget = PDF_BUDGET
+    for m in PDF_STREAM.finditer(data):
+        if budget <= 0:
+            return True  # too much packed to look through: counted as suspicious
+        end = data.find(b"endstream", m.end())
+        try:
+            out = zlib.decompressobj().decompress(data[m.end():end if end > 0 else len(data)], budget)
+        except zlib.error:
+            continue  # not Flate, or not a stream at all
+        budget -= len(out)
+        if PDF_ACTION.search(unpack(out)):
+            return True
+    return False
+
+
+def suspicious(raw):
+    """Why a mail that passed the rules goes to the folder 疑わしい (a key of SUSPICIOUS), or None."""
+    msg = email.message_from_bytes(raw, policy=email.policy.compat32)
+    froms = msg.get_all("From", [])
+    if len(froms) != 1:
+        return "from"
+    pairs = email.utils.getaddresses([str(froms[0])])
+    if len(pairs) != 1 or not pairs[0][1]:
+        return "from"  # no sender, more than one, or one that cannot be read plainly
+    for name, addr in pairs:
+        try:
+            name = str(email.header.make_header(email.header.decode_header(name)))
+        except (UnicodeError, LookupError, email.errors.HeaderParseError):
+            return "from"
+        if any(m.lower() != addr.lower() for m in MAIL_TEXT.findall(name)):
+            return "from"
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        data = part.get_payload(decode=True) or b""
+        if data.startswith(b"%PDF-") and pdf_runs_something(data):
+            return "pdf"
+        if part.get_content_type() == "text/html":
+            links = Links()
+            links.feed(data.decode(part.get_content_charset() or "utf-8", "replace"))
+            links.close()
+            links.close_link()
+            if links.found:
+                return "link"
+    return None
+
+
 def log(text):
     print(text, file=sys.stderr, flush=True)  # never the recipient or the sender
 
@@ -235,6 +361,10 @@ class Handler(BaseHTTPRequestHandler):
         if why:
             log(f"添付を断った: {why}")
             return self.reply(422, "rejected")
+        mark = suspicious(raw)
+        if mark:
+            log(f"疑わしい: {SUSPICIOUS[mark]}")
+            raw = MARK + b": " + mark.encode() + b"\r\n" + raw
         options = [] if (mail_from + rcpt).isascii() else ["SMTPUTF8"]
         try:
             with smtplib.LMTP(*LMTP, timeout=60) as s:

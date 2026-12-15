@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests for mail-inbound's attachment check: only the allowed kinds pass.
+"""Tests for mail-inbound's attachment check (only the allowed kinds pass) and the mark for 疑わしい.
 
     python3 kanri/mail/test_mail_inbound.py
 """
@@ -14,6 +14,7 @@ import threading
 import time
 import unittest
 import zipfile
+import zlib
 from email.message import EmailMessage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -219,6 +220,72 @@ class TwoReadings(unittest.TestCase):
         self.assertEqual(check(outer), M.NOT_ALLOWED)
 
 
+def html_mail(body, sender="a@example.com"):
+    m = EmailMessage()
+    m["From"] = sender
+    m["To"] = "b@example.org"
+    m["Subject"] = "test"
+    m.set_content("本文です。")
+    m.add_alternative(body, subtype="html")
+    return m
+
+
+def odd(m):
+    return M.suspicious(m.as_bytes())
+
+
+class Suspicious(unittest.TestCase):
+    """Mail that passes but looks like a trick goes to the folder 疑わしい."""
+
+    def test_plain_mail_is_not(self):
+        self.assertIsNone(odd(mail(("a.pdf", PDF))))
+
+    def test_link_text_matches_where_it_goes(self):
+        for a in ('<a href="https://www.bank.example.jp/login">https://bank.example.jp/login</a>',
+                  '<a href="https://bank.example.jp/">bank.example.jp</a>',
+                  '<a href="https://evil.example.com/">こちら</a>',
+                  '<a href="mailto:x@example.jp">x@example.jp</a>'):
+            self.assertIsNone(odd(html_mail(f"<p>{a}</p>")), a)
+
+    def test_link_text_shows_another_address(self):
+        for a in ('<a href="https://evil.example.com/">https://bank.example.jp/login</a>',
+                  '<a href="https://evil.example.com/"><b>www.bank.example.jp</b></a>',
+                  '<a href="javascript:go()">https://bank.example.jp</a>',
+                  '<a href="https://evil.example.com/">bank.example.jp',  # never closed
+                  '<a href="https://evil.example.com/">&#x62;ank.example.jp</a>'):
+            self.assertEqual(odd(html_mail(f"<p>{a}</p>")), "link", a)
+
+    def test_display_name_holds_another_address(self):
+        def sent_by(value):
+            return M.suspicious(b"From: " + value.encode() + b"\r\nTo: b@example.org\r\nSubject: t\r\n\r\nx\r\n")
+        for v in ('"support@bank.example.jp" <evil@example.com>',
+                  "=?utf-8?b?c3VwcG9ydEBiYW5rLmV4YW1wbGUuanA=?= <evil@example.com>",
+                  "support@bank.example.jp <evil@example.com>",  # unquoted: cannot be read plainly
+                  "a@example.jp, b@example.com", ""):
+            self.assertEqual(sent_by(v), "from", v)
+        for v in ('"Bank support@bank.example.jp" <support@bank.example.jp>', "=?utf-8?b?6YqA6KGM?= <s@bank.example.jp>",
+                  "s@bank.example.jp", "<s@bank.example.jp>"):
+            self.assertIsNone(sent_by(v), v)
+
+    def test_two_senders(self):
+        raw = b"From: a@example.com\r\nFrom: c@example.com\r\nSubject: t\r\n\r\nx\r\n"
+        self.assertEqual(M.suspicious(raw), "from")
+        self.assertEqual(M.suspicious(b"Subject: t\r\n\r\nx\r\n"), "from")
+
+    def test_pdf_that_runs_something(self):
+        for body in (b"<< /OpenAction << /S /JavaScript /JS (app.alert(1)) >> >>",
+                     b"<< /S /Launch /F (cmd.exe) >>",
+                     b"<< /S /J#61vaScript /J#53 (x) >>",
+                     b"<< /Length 30 /Filter /FlateDecode >>\nstream\n" + zlib.compress(b"<< /S /JavaScript >>")
+                     + b"\nendstream"):
+            self.assertEqual(odd(mail(("a.pdf", b"%PDF-1.7\n" + body))), "pdf", body[:30])
+
+    def test_ordinary_pdf(self):
+        body = (b"<< /OpenAction [3 0 R /XYZ 0 792 0] /JSans 1 >>\n<< /Filter /FlateDecode >>\nstream\n"
+                + zlib.compress(b"BT /F1 12 Tf (JavaScript) Tj ET") + b"\nendstream")
+        self.assertIsNone(odd(mail(("a.pdf", b"%PDF-1.7\n" + body))))
+
+
 class Server(unittest.TestCase):
     """A refused mail gets 422 rejected before Dovecot; a good one goes on (Dovecot is down here: 503)."""
 
@@ -243,6 +310,25 @@ class Server(unittest.TestCase):
 
     def test_good_mail_goes_on(self):
         self.assertEqual(self.post(mail(("a.pdf", PDF))), (503, None))
+
+    def test_suspicious_mail_is_marked(self):
+        handed = []
+
+        class LMTP:  # stands in for Dovecot and keeps what was handed over
+            def __init__(self, *a, **k): pass
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def sendmail(self, f, t, raw, mail_options=()): handed.append(raw)
+
+        real, M.smtplib.LMTP = M.smtplib.LMTP, LMTP
+        try:
+            self.assertEqual(self.post(html_mail('<a href="https://evil.example.com/">bank.example.jp</a>')),
+                             (204, "delivered"))
+            self.assertEqual(self.post(mail(("a.pdf", PDF))), (204, "delivered"))
+        finally:
+            M.smtplib.LMTP = real
+        self.assertTrue(handed[0].startswith(b"X-Aiseed-Utagai: link\r\n"))
+        self.assertNotIn(b"X-Aiseed-Utagai", handed[1])
 
 
 if __name__ == "__main__":
