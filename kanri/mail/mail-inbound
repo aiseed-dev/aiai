@@ -36,6 +36,7 @@ import smtplib
 import sys
 import threading
 import unicodedata
+import xml.etree.ElementTree
 import urllib.parse
 import zipfile
 import zlib
@@ -61,21 +62,41 @@ def address(value):
 
 # Only these kinds of attachment pass. The name's ending and the file's first bytes must agree.
 # Everything else is refused, so a kind nobody thought of is refused too.
-TEXT = (".txt", ".adoc", ".md", ".csv")
+TEXT = (".txt", ".adoc", ".md", ".csv", ".ics", ".vcf")
 OFFICE = (".docx", ".xlsx", ".pptx")
 FIRST_BYTES = {".pdf": (b"%PDF-",), ".png": (b"\x89PNG\r\n\x1a\n",), ".jpg": (b"\xff\xd8\xff",),
-               ".jpeg": (b"\xff\xd8\xff",), ".zip": (b"PK\x03\x04",)}
+               ".jpeg": (b"\xff\xd8\xff",), ".gif": (b"GIF87a", b"GIF89a"), ".zip": (b"PK\x03\x04",)}
 for _e in OFFICE:
     FIRST_BYTES[_e] = (b"PK\x03\x04",)
 ALLOWED = tuple(FIRST_BYTES) + TEXT
 # a part with no file name is looked at as if its name ended like this
-BY_TYPE = {"application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg", "application/zip": ".zip"}
+BY_TYPE = {"application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif",
+           "application/zip": ".zip", "application/ics": ".ics", "text/vcard": ".vcf", "text/x-vcard": ".vcf",
+           "application/pkcs7-signature": ".p7s", "application/x-pkcs7-signature": ".p7s",
+           "application/pgp-signature": ".asc"}
+# a signature passes without being looked into, when both its type and its name say it is one
+SIGNATURES = {"application/pkcs7-signature": ".p7s", "application/x-pkcs7-signature": ".p7s",
+              "application/pgp-signature": ".asc"}
 # the mail's own text and the parts a returned mail carries
-TEXT_PARTS = ("text/plain", "text/html", "text/calendar", "text/rfc822-headers",
+HTML_PARTS = ("text/html", "text/x-amp-html")
+TEXT_PARTS = ("text/plain", "text/calendar", "text/rfc822-headers") + HTML_PARTS + (
               "message/delivery-status", "message/disposition-notification")
-REL_ATTR = re.compile(r"""\b(targetmode|type|target)\s*=\s*(["'])(.*?)\2""", re.DOTALL)
+# character sets read here; a name in any other one is not read (Python's punycode takes time
+# in step with the square of the length)
+CHARSETS = {"utf-8", "ascii", "iso2022_jp", "shift_jis", "cp932", "euc_jp", "iso8859-1", "cp1252",
+            "iso8859-15", "gb2312", "gbk", "gb18030", "big5", "euc_kr", "koi8-r", "cp1251", "iso8859-2", "cp1250"}
+
+
+def known_charset(name):
+    """The codec name for a character set read here, or None."""
+    try:
+        name = codecs.lookup((name or "us-ascii").strip()).name
+    except (LookupError, ValueError):
+        return None
+    return name if name in CHARSETS else None
 OUTSIDE = "外から読み込む Office"
 MAX_ENTRIES = 1000  # files in one zip
+REL_MAX = 1024 * 1024  # bytes of one .rels
 NOT_ALLOWED = "通さない種類の添付"
 
 
@@ -102,21 +123,31 @@ def another_machine(target):
 def office_relations(rels):
     """Why an Office file's .rels refuses it, or None: an object that runs (oleObject, also kept inside),
     a part read from another machine (only hyperlinks may point there), or a .rels that cannot be read
-    plainly (not UTF-8, or zero bytes). Character references in the attributes are read as Word reads them.
-    Each <Relationship ...> tag is cut out and looked at on its own, so the time stays in step with the size."""
-    if b"\x00" in rels:
+    plainly. It is read as XML, as Office reads it; a declaration (<!DOCTYPE, <!ENTITY), a comment, or
+    anything that does not read as UTF-8 XML is refused."""
+    if b"<!" in rels or b"\x00" in rels:
         return OUTSIDE
     try:
-        text = rels.decode("utf-8").lower()
-    except UnicodeDecodeError:
+        rels.decode("utf-8")
+        parser = xml.etree.ElementTree.XMLParser(encoding="utf-8")
+        parser.feed(rels)
+        root = parser.close()
+    except (UnicodeDecodeError, xml.etree.ElementTree.ParseError):
         return OUTSIDE
-    for piece in text.split("<relationship")[1:]:
-        attrs = {k: html.unescape(v).strip() for k, _, v in REL_ATTR.findall(piece.split(">", 1)[0])}
-        kind = attrs.get("type", "")
+    local = lambda name: name.rsplit("}", 1)[-1].lower()
+    for el in root.iter():
+        if local(el.tag) != "relationship":
+            continue
+        attrs = {}
+        for k, v in el.attrib.items():
+            if local(k) in attrs:
+                return OUTSIDE  # the same name twice, with and without a prefix
+            attrs[local(k)] = v.strip()
+        kind = attrs.get("type", "").lower()
         if kind.endswith("/oleobject"):
             return "埋め込んだプログラムのある Office"
-        if attrs.get("targetmode", "internal") != "internal" and not kind.endswith("/hyperlink") \
-                and another_machine(attrs.get("target", "")):
+        if attrs.get("targetmode", "Internal").lower() != "internal" and not kind.endswith("/hyperlink") \
+                and another_machine(urllib.parse.unquote(attrs.get("target", "")).lower()):
             return OUTSIDE
     return None
 
@@ -170,7 +201,7 @@ def refused_zip(data, ext, depth):
                     if lower.endswith("vbaproject.bin") or "/activex/" in lower:
                         return "マクロ入りの Office"
                     if lower.endswith(".rels"):
-                        why = office_relations(z.read(i))
+                        why = OUTSIDE if i.file_size > REL_MAX else office_relations(z.read(i))
                         if why:
                             return why
                     if "/embeddings/" not in lower:
@@ -202,6 +233,9 @@ def refused_file(name, data, depth=0):
 
 # a CR alone: SMTP does not allow it, and readers differ on whether it ends a line
 ODD_LINE_ENDS = re.compile(rb"\r(?!\n)")
+# characters a file name may not hold: control characters, those that turn the text's direction, and
+# those that end a folder or a drive (a.bat:.txt)
+ODD_NAME = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069:/\\]")
 # a file written into the text (uuencode), which some mail programs show as an attachment
 UUENCODED = re.compile(rb"(?m)^begin(?:-base64)? [0-7]{3,4} \S")
 # what Python notes when it read the headers or the parts in its own way
@@ -210,16 +244,31 @@ ODD_READING = (email.errors.MissingHeaderBodySeparatorDefect, email.errors.First
                email.errors.MultipartInvariantViolationDefect, email.errors.NoBoundaryInMultipartDefect)
 
 
+def words(value):
+    """A header value with its =?UTF-8?B?...?= words read, or None if one is in a character set
+    not read here or cannot be read."""
+    try:
+        pieces = email.header.decode_header(value)
+        if any(isinstance(b, bytes) and cs is not None and not known_charset(cs) for b, cs in pieces):
+            return None
+        return str(email.header.make_header(pieces))
+    except (UnicodeError, LookupError, email.errors.HeaderParseError):
+        return None
+
+
 def decoded(value):
-    """A file name as mail programs show it: RFC 2231 pieces joined, and =?UTF-8?B?...?= read."""
+    """A file name as mail programs show it: RFC 2231 pieces joined, and =?UTF-8?B?...?= read.
+    A name in a character set not read here comes back as "?", which no rule allows."""
     if value is None:
         return None
-    value = email.utils.collapse_rfc2231_value(value)
+    if isinstance(value, tuple):
+        if not known_charset(value[0]):
+            return "?"
+        value = email.utils.collapse_rfc2231_value(value)
     if "=?" in value:
-        try:
-            value = str(email.header.make_header(email.header.decode_header(value)))
-        except (UnicodeError, LookupError, email.errors.HeaderParseError):
-            pass  # left as it is; its ending then decides
+        value = words(value)
+        if value is None:
+            return "?"
     return value
 
 
@@ -232,7 +281,7 @@ def two_readings(part):
             return True
         values = {}
         for k, v in part.get_params([], header=h):  # name and name* come under one key
-            values.setdefault(k.lower(), set()).add(decoded(v) if isinstance(v, str) else decoded(v))
+            values.setdefault(k.lower(), set()).add(decoded(v))
         if any(len(v) > 1 for v in values.values()):
             return True  # the same parameter twice, with different values
     if part.get_content_type() == "message/rfc822" and \
@@ -273,10 +322,26 @@ def refused_attachment(raw):
             if UUENCODED.search(data):
                 return "読み方が 2 通りある"
             continue  # the mail's own text
+        if ODD_NAME.search(name):
+            return "名前に使えない文字がある"
+        if SIGNATURES.get(part.get_content_type()) == ending(name):
+            continue
         why = refused_file(name, data)
         if why:
             return why
     return None
+
+
+def refused_kinds(raw):
+    """The types and endings of the attachments refused as kinds not allowed, for the log only (no names),
+    so the list of allowed kinds can be judged from the mail that comes."""
+    kinds = set()
+    for part, name, data in parts(email.message_from_bytes(raw, policy=email.policy.compat32)):
+        if name is not None and refused_file(name, data) == NOT_ALLOWED:
+            ctype, ext = part.get_content_type(), ending(name)
+            kinds.add((ctype if re.fullmatch(r"[a-z0-9.+-]{1,60}/[a-z0-9.+-]{1,60}", ctype) else "?") + " " +
+                      (ext if re.fullmatch(r"\.[a-z0-9]{1,10}", ext) else "-"))
+    return "、".join(sorted(kinds)[:5])
 
 
 # Mail that passes the rules above but looks like a trick is not refused: it gets the header
@@ -291,15 +356,26 @@ FILE_ENDINGS = ("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv"
                 "gif", "htm", "html", "md", "adoc", "ics", "mp3", "mp4", "mov")
 HOST_IN_TEXT = re.compile(r"(?<![\w.@-])(https?://)?((?:[^\W_](?:[\w-]*[^\W_])?\.)+([^\W\d_]{2,}))(?![\w-])")
 MAIL_TEXT = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-PDF_ACTION = re.compile(rb"/(?:JavaScript|JS|Launch)(?![A-Za-z0-9])")
+
+
+def pdf_names(*names):
+    """A pattern for PDF names, each letter written as itself or as #xx, so the PDF is read as it is,
+    without unpacking the #xx first. A name goes on while letters, digits or # follow."""
+    def one(c):
+        hexed = "".join(f"[{h.upper()}{h.lower()}]" if h.isalpha() else h for h in f"{ord(c):02x}")
+        return f"(?:{c}|#{hexed})"
+    words = ("".join(one(c) for c in n) for n in names)
+    return ("/(?:" + "|".join(words) + ")(?![A-Za-z0-9#])").encode()
+
+
+PDF_ACTION = re.compile(pdf_names("JavaScript", "JS", "Launch"))
 # what keeps the inside of a PDF from being read here: encryption, XFA forms, packing other than Flate,
 # and packing laid twice
-PDF_UNSEEN = re.compile(rb"/(?:Encrypt|XFA|Crypt|ASCIIHexDecode|AHx|ASCII85Decode|A85|LZWDecode|LZW"
-                        rb"|RunLengthDecode|RL)(?![A-Za-z0-9])")
-PDF_FILTERS = re.compile(rb"/Filter\s*\[")
-PDF_NAME = re.compile(rb"/[A-Za-z0-9]+")
+PDF_UNSEEN = re.compile(pdf_names("Encrypt", "XFA", "Crypt", "ASCIIHexDecode", "AHx", "ASCII85Decode", "A85",
+                                  "LZWDecode", "LZW", "RunLengthDecode", "RL"))
+PDF_FILTERS = re.compile(pdf_names("Filter")[:-len(rb"(?![A-Za-z0-9#])")] + rb"\s*\[")
+PDF_NAME = re.compile(rb"/(?:[A-Za-z0-9]|#[0-9A-Fa-f]{2})+")
 SHOWN_MAX = 1000  # characters of a link's text or a display name looked at
-PDF_HEX = re.compile(rb"#([0-9A-Fa-f]{2})")
 PDF_STREAM = re.compile(rb"stream(?:\r\n|\r|\n)")
 PDF_BUDGET = 64 * 1024 * 1024  # bytes unpacked from the streams of one mail, at most
 
@@ -384,18 +460,19 @@ def unseen(data):
     return False
 
 
-def pdf_mark(data):
+def pdf_mark(data, budget=None):
     """"pdf" if a PDF holds JavaScript or a Launch action (also written with #xx escapes or packed in a
     Flate stream), "unseen" if its inside cannot be read here, else None. /OpenAction alone is not
     counted: most PDFs use it to open at a page. Each stream is read once, from its start to its
-    endstream, without copying, so the time stays in step with the size."""
-    unpack = lambda b: PDF_HEX.sub(lambda m: bytes([int(m.group(1), 16)]), b)
-    plain = unpack(data)
+    endstream, without copying, so the time stays in step with the size. budget is a list holding the
+    bytes still to be unpacked for the whole mail; it is shared by the PDFs of one mail."""
+    budget = [PDF_BUDGET] if budget is None else budget
+    plain = data
     if PDF_ACTION.search(plain):
         return "pdf"
     if unseen(plain):
         return "unseen"
-    view, budget, pos = memoryview(data), PDF_BUDGET, 0
+    view, pos = memoryview(data), 0
     while True:
         m = PDF_STREAM.search(data, pos)
         if not m:
@@ -404,14 +481,13 @@ def pdf_mark(data):
         if end < 0:
             return None  # the rest is not a stream
         try:
-            out = zlib.decompressobj().decompress(view[m.end():end], budget)
+            out = zlib.decompressobj().decompress(view[m.end():end], max(budget[0], 1))
         except zlib.error:
             out = b""  # not Flate (images and the like)
-        budget -= len(out)
-        out = unpack(out)
+        budget[0] -= len(out)
         if PDF_ACTION.search(out):
             return "pdf"
-        if unseen(out) or budget <= 0:
+        if unseen(out) or budget[0] <= 0:
             return "unseen"  # packed inside, or too much to look through
         pos = end + len(b"endstream")
 
@@ -430,13 +506,9 @@ def pdfs(name, data):
 
 
 def charset(part):
-    """The part's character set if Python knows it, else utf-8 (unknown names are common: x-sjis and the like)."""
-    name = part.get_content_charset() or "utf-8"
-    try:
-        codecs.lookup(name)
-        return name
-    except LookupError:
-        return "utf-8"
+    """The part's character set if it is one read here, else utf-8 (unknown names are common: x-sjis and the like)."""
+    name = part.get_param("charset", None)
+    return (isinstance(name, str) and known_charset(name)) or "utf-8"
 
 
 def suspicious(raw):
@@ -458,22 +530,20 @@ def why_suspicious(raw):
     if len(pairs) != 1 or not pairs[0][1]:
         return "from"  # no sender, more than one, or one that cannot be read plainly
     for name, addr in pairs:
-        try:
-            name = str(email.header.make_header(email.header.decode_header(name)))
-        except (UnicodeError, LookupError, email.errors.HeaderParseError):
-            return "from"
-        if len(name) > SHOWN_MAX:
+        name = words(name)
+        if name is None or len(name) > SHOWN_MAX:
             return "from"
         name = unicodedata.normalize("NFKC", name)  # a full-width ＠ reads as @
         if any(m.lower() != addr.lower() for m in MAIL_TEXT.findall(name)):
             return "from"
+    budget = [PDF_BUDGET]
     for part, name, data in parts(msg):
         if name is not None:
             for pdf in pdfs(name, data):
-                mark = pdf_mark(pdf)
+                mark = pdf_mark(pdf, budget)
                 if mark:
                     return mark
-        elif part.get_content_type() == "text/html":
+        elif part.get_content_type() in HTML_PARTS:
             links = Links()
             links.feed(data.decode(charset(part), "replace"))
             links.close()
@@ -526,7 +596,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, None)
         why = refused_attachment(raw)
         if why:
-            log(f"添付を断った: {why}")
+            log(f"添付を断った: {why}" + (f"({refused_kinds(raw)})" if why == NOT_ALLOWED else ""))
             return self.reply(422, "rejected")
         mark = suspicious(raw)
         if mark:

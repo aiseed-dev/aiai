@@ -7,6 +7,7 @@ import http.client
 import importlib.machinery
 import importlib.util
 import base64
+import email
 import io
 import os
 import socket
@@ -117,9 +118,50 @@ class Allowed(unittest.TestCase):
         self.assertIsNone(check(m))
 
 
+class OrdinaryParts(unittest.TestCase):
+    def test_pictures_invitations_cards_and_signatures_pass(self):
+        for ct, name, data in (("image/gif", "logo.gif", b"GIF89a..."), ("application/ics", "invite.ics", b"BEGIN:VCALENDAR"),
+                               ("text/calendar", "invite.ics", b"BEGIN:VCALENDAR"), ("text/vcard", "a.vcf", b"BEGIN:VCARD"),
+                               ("application/pkcs7-signature", "smime.p7s", b"0\x82\x00\x01"),
+                               ("application/pgp-signature", None, b"-----BEGIN PGP SIGNATURE-----"),
+                               ("text/x-amp-html", None, b"<html amp4email></html>")):
+            head = f"Content-Type: {ct}" + (f'; name="{name}"' if name else "") + "\r\nContent-Transfer-Encoding: base64\r\n"
+            part = head.encode() + b"\r\n" + base64.encodebytes(data)
+            self.assertIsNone(M.refused_attachment(raw_mail(part)), ct)
+
+    def test_shapes_that_stay_refused(self):
+        for ct, name, data in (("image/gif", "a.gif", b"MZ"),  # the first bytes must agree
+                               ("application/octet-stream", "smime.p7s", b"0"),  # the type must say signature
+                               ("application/pkcs7-signature", "a.exe", b"MZ"),  # so must the name
+                               ("text/calendar", "invite.ics", b"\x00\x01")):
+            part = f'Content-Type: {ct}; name="{name}"\r\nContent-Transfer-Encoding: base64\r\n\r\n'.encode() + base64.encodebytes(data)
+            self.assertIsNotNone(M.refused_attachment(raw_mail(part)), (ct, name))
+
+    def test_names_with_odd_characters_refused(self):
+        for name in ("=?UTF-8?Q?a.bat=00.txt?=", "a.bat:.txt", "=?UTF-8?Q?a.bat=0A.txt?=", "a/b.txt", "a\\b.txt",
+                     "=?UTF-8?B?" + base64.b64encode("a\u202etxt.exe.txt".encode()).decode() + "?="):
+            part = f'Content-Type: text/plain; name="{name}"\r\n\r\nhello'.encode()
+            self.assertEqual(M.refused_attachment(raw_mail(part)), "名前に使えない文字がある", name)
+
+    def test_refused_kinds_are_logged_without_names(self):
+        m = mail(("秘密の名前.exe", b"MZ"), ("b.XLS", b"x"), ("a.pdf", b"%PDF-1.7"))
+        self.assertEqual(M.refused_kinds(m.as_bytes()), "application/octet-stream .exe、application/octet-stream .xls")
+        part = b'Content-Type: application/x-evil\r\nContent-Disposition: attachment; filename="a.\xe3\x81\x82"\r\n\r\nx'
+        self.assertEqual(M.refused_kinds(raw_mail(part)), "application/x-evil -")
+
+    def test_names_in_unread_character_sets(self):
+        start = time.monotonic()
+        for ct in ('text/plain; name="=?punycode?q?x-' + "9" * 80000 + '?="',
+                   "text/plain; name*=punycode''x-" + "9" * 80000,
+                   'text/plain; name="=?utf-7?q?a.txt?="'):
+            self.assertEqual(M.refused_attachment(raw_mail(f"Content-Type: {ct}\r\n\r\nhello".encode())), M.NOT_ALLOWED)
+        self.assertLess(time.monotonic() - start, 1)
+        self.assertEqual(M.decoded("=?shift_jis?B?grmCtYKr?="), "せしき")
+
+
 class Refused(unittest.TestCase):
     def test_other_kinds_refused(self):
-        for n in ("a.exe", "a.html", "a.svg", "a.doc", "a.xlsm", "a.rar", "a.tar", "a.ics", "a", "a.pdf.exe"):
+        for n in ("a.exe", "a.html", "a.svg", "a.doc", "a.xlsm", "a.rar", "a.tar", "a.p7s", "a.asc", "a", "a.pdf.exe"):
             self.assertEqual(check(mail((n, b"x"))), M.NOT_ALLOWED, n)
 
     def test_trailing_dot_and_space(self):
@@ -197,10 +239,27 @@ class Office(unittest.TestCase):
         self.assertIsNone(check(mail(("a.pptx", office(("ppt/embeddings/Book1.xlsx", office()))))))
 
     def test_many_relationship_tags_are_quick(self):
-        rels = b"<Relationship " * 800000  # 11 MB
+        rels = b"<Relationships>" + b'<Relationship Id="r" Type="x" Target="a"/>' * 24000 + b"</Relationships>"
         start = time.monotonic()
-        self.assertIsNone(check(mail(("a.docx", office(("word/_rels/a.rels", rels))))))
+        self.assertIsNone(check(mail(("a.docx", office(("word/_rels/a.rels", rels))))))  # 1 MB
+        self.assertEqual(check(mail(("a.docx", office(("word/_rels/a.rels", rels + b" " * (1 << 20)))))), M.OUTSIDE)
         self.assertLess(time.monotonic() - start, 5)
+
+    def test_rels_read_as_xml(self):
+        t = b"http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate"
+        ns = b"http://schemas.openxmlformats.org/package/2006/relationships"
+        for r in (b'<Relationships><Relationship Id="r1" Type="' + t + b'" Target="https://example.com/t.dotm?a>b" TargetMode="External"/></Relationships>',
+                  b'<r:Relationships xmlns:r="' + ns + b'"><r:Relationship Id="r1" Type="' + t + b'" Target="https://example.com/t" TargetMode="External"/></r:Relationships>',
+                  b'<!DOCTYPE Relationships [<!ENTITY t "https://example.com/t">]><Relationships><Relationship Id="r1" Type="' + t + b'" Target="&t;" TargetMode="External"/></Relationships>',
+                  b'<Relationships><Relationship Id="r1" Type="' + t + b'" Target="file:///%5C%5Chost%5Cs%5Ct.dotm" TargetMode="External"/></Relationships>',
+                  b'<Relationships><Relationship Id="r1 type=\'x/hyperlink\' targetmode=\'Internal\'" Type="' + t + b'" Target="https://example.com/t" TargetMode="External"/></Relationships>',
+                  b'<Relationships><Relationship Id="r1" Type="' + t + b'" Target="https://example.com/t" TargetMode="External"/>',
+                  b'<Relationships xmlns:a="x"><Relationship Id="r1" TargetMode="External" Type="' + t + b'" Target="https://example.com/t" a:TargetMode="Internal"/></Relationships>',
+                  b'<!DOCTYPE Relationships><Relationships/>'):
+            self.assertEqual(check(mail(("a.docx", office(("word/_rels/settings.xml.rels", r))))), M.OUTSIDE, r)
+        r = (b'<Relationships><Relationship Id="r1 type=\'x/oleObject\'" Type="http://schemas.openxmlformats.org/'
+             b'officeDocument/2006/relationships/oleObject" Target="embeddings/a.bin"/></Relationships>')
+        self.assertEqual(check(mail(("a.docx", office(("word/_rels/document.xml.rels", r))))), "埋め込んだプログラムのある Office")
 
 
 class Zips(unittest.TestCase):
@@ -408,6 +467,41 @@ class Suspicious(unittest.TestCase):
         for _ in range(100):
             links.feed("a" * 1000 + "<b>b</b>")  # the text comes in many pieces
         self.assertLessEqual(sum(map(len, links.text)), M.SHOWN_MAX)
+
+    def test_unread_character_sets_are_quick(self):
+        start = time.monotonic()
+        for ct in ("text/html; charset=punycode", "text/html; charset*=punycode''x-" + "9" * 80000):
+            raw = (f"From: a@example.com\r\nContent-Type: {ct}\r\n\r\n".encode() + b"x-" + b"9" * 80000)
+            self.assertIsNone(M.suspicious(raw), ct[:30])
+        raw = b"From: =?punycode?q?x-" + b"9" * 80000 + b"?= <a@example.com>\r\n\r\nx"
+        self.assertEqual(M.suspicious(raw), "from")
+        self.assertLess(time.monotonic() - start, 1)
+        self.assertEqual(M.charset(email.message_from_bytes(b"Content-Type: text/html; charset=x-sjis\r\n\r\n")), "utf-8")
+        self.assertEqual(M.charset(email.message_from_bytes(b"Content-Type: text/html; charset=Shift_JIS\r\n\r\n")), "shift_jis")
+        # a name written in another character set (RFC 2231) is not read at all
+        self.assertEqual(M.charset(email.message_from_bytes(b"Content-Type: text/html; charset*=utf-7''+AHM-hift_jis\r\n\r\n")), "utf-8")
+
+    def test_escaped_streams_are_quick(self):
+        pdf = b"%PDF-1.7\nstream\n" + zlib.compress(b"#41" * (20 * 1024 * 1024)) + b"endstream\n"
+        start = time.monotonic()
+        self.assertIsNone(M.pdf_mark(pdf))
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertEqual(M.pdf_mark(b"%PDF-1.7\n/J#61va#53cript"), "pdf")
+        self.assertEqual(M.pdf_mark(b"%PDF-1.7\n/#46ilter [/Fl#61teDecode /A#48x]"), "unseen")
+        self.assertEqual(M.pdf_mark(b"%PDF-1.7\n/Filter [/#46lateDecode /#46lateDecode]"), "unseen")
+        self.assertIsNone(M.pdf_mark(b"%PDF-1.7\n/JS#20 /Fi#6Cter[/FlateDecode]"))
+
+    def test_one_budget_for_the_mail(self):
+        big = zlib.compress(b"\x00" * (40 * 1024 * 1024))
+        pdf = b"%PDF-1.7\nstream\n" + big + b"endstream\n"
+        self.assertIsNone(M.pdf_mark(pdf))  # 40 MiB alone is within the budget
+        m = mail(("a.pdf", pdf), ("b.pdf", pdf))
+        self.assertEqual(odd(m), "unseen")  # two of them are not
+
+    def test_amp_part_links_are_looked_at(self):
+        raw = (b'From: a@example.com\r\nContent-Type: text/x-amp-html\r\n\r\n'
+               b'<a href="https://evil.example/">https://bank.example/</a>')
+        self.assertEqual(M.suspicious(raw), "link")
 
     def test_long_shapes_are_quick(self):
         start = time.monotonic()
