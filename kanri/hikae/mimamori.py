@@ -222,6 +222,7 @@ def logins(since):
     n = {k: collections.Counter() for k in ok}
     ng = {k: [0, set()] for k in ("mail", "ssh")}
     mails = collections.Counter()
+    why = {"refused": collections.Counter(), "utagai": collections.Counter()}
     for unit, ident, m in journal(since):
         if ident.startswith("sshd"):
             g = SSH_OK.search(m)
@@ -256,9 +257,16 @@ def logins(since):
         elif unit == "mail-inbound.service":
             if m.startswith("渡した"):
                 mails["in"] += 1
-            elif "断った" in m:
+            elif m.startswith("添付を断った: "):
                 mails["refused"] += 1
-    return ok, n, ng, mails
+                why["refused"][m.split(": ", 1)[1]] += 1
+            elif m.startswith("疑わしい: "):
+                why["utagai"][m.split(": ", 1)[1]] += 1
+            elif "宛先を断った" in m:
+                mails["no-one"] += 1
+            elif m.startswith("受け口の中の誤り") or m.startswith("同時の数の上限"):
+                mails["error"] += 1
+    return ok, n, ng, mails, why
 
 
 def where(ips):
@@ -268,7 +276,7 @@ def where(ips):
 
 def access_part(t):
     since = t - dt.timedelta(days=7)
-    ok, n, ng, mails = logins(since)
+    ok, n, ng, mails, why = logins(since)
     out = ["■ 入れた人(パスワードや鍵が合って、入った回数)"]
     names = (("imap", "メールを読む"), ("smtp", "メールを送る"), ("sftp", "ファイルの共有(SFTP)"), ("ssh", "管理の SSH"))
     look = []
@@ -286,8 +294,16 @@ def access_part(t):
             f"メール: {ng['mail'][0]:,} 回({len(ng['mail'][1]):,} か所から)",
             f"SSH と SFTP: {ng['ssh'][0]:,} 回({len(ng['ssh'][1]):,} か所から)",
             "", "■ メールの出入り",
-            f"受けたメール: {mails['in']:,} 通(受け口で断った {mails['refused']:,} 通)、外に出したメール: {mails['sent']:,} 通",
-            "", "■ Web(Caddy が記録を書いているサイト。Cloudflare が覚えて返した分は入りません)"]
+            f"受けたメール: {mails['in']:,} 通(添付で断った {mails['refused']:,} 通、宛先が無くて断った {mails['no-one']:,} 通)、"
+            f"外に出したメール: {mails['sent']:,} 通"]
+    # what the receiver refused and marked, so the kinds it lets in can be judged from the mail that comes
+    for k, label in (("refused", "添付で断った理由"), ("utagai", "「疑わしい」に入れた理由")):
+        if why[k]:
+            out.append(f"{label}: " + "、".join(f"{r} {c:,}" for r, c in why[k].most_common(10)))
+    if mails["error"]:
+        out.append(f"目を向けること: 受け口が {mails['error']:,} 回、誤りか同時の数の上限で受けられませんでした。"
+                   "Cloudflare が後で送り直させますが、続くなら受け口の記録を見てください。")
+    out += ["", "■ Web(Caddy が記録を書いているサイト。Cloudflare が覚えて返した分は入りません)"]
     out += web_part(since)
     return ng["mail"][0] + ng["ssh"][0], look, out
 
