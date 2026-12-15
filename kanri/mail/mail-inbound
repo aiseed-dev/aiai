@@ -21,7 +21,6 @@ this cannot read to the end) is handed over with the header X-Aiseed-Utagai, and
 in the folder 疑わしい.
 Only the standard library is used.
 """
-import codecs
 import email
 import email.errors
 import email.header
@@ -81,19 +80,24 @@ SIGNATURES = {"application/pkcs7-signature": ".p7s", "application/x-pkcs7-signat
 HTML_PARTS = ("text/html", "text/x-amp-html")
 TEXT_PARTS = ("text/plain", "text/calendar", "text/rfc822-headers") + HTML_PARTS + (
               "message/delivery-status", "message/disposition-notification")
-# character sets read here; a name in any other one is not read (Python's punycode takes time
-# in step with the square of the length)
-CHARSETS = {"utf-8", "ascii", "iso2022_jp", "shift_jis", "cp932", "euc_jp", "iso8859-1", "cp1252",
-            "iso8859-15", "gb2312", "gbk", "gb18030", "big5", "euc_kr", "koi8-r", "cp1251", "iso8859-2", "cp1250"}
+# character sets read here, by the names mail programs write; a name in any other one is not read
+# (Python's punycode takes time in step with the square of the length, and Python keeps every name it
+# was asked for, so other names are never handed to it)
+CHARSETS = {}
+for _codec, _names in (("utf-8", "utf-8 utf8"), ("ascii", "us-ascii ascii"), ("iso2022_jp", "iso-2022-jp"),
+                       ("shift_jis", "shift_jis shift-jis sjis x-sjis"), ("cp932", "cp932 windows-31j ms932"),
+                       ("euc_jp", "euc-jp x-euc-jp"), ("latin-1", "iso-8859-1 latin1"), ("cp1252", "windows-1252 cp1252"),
+                       ("iso8859-15", "iso-8859-15"), ("gb2312", "gb2312"), ("gbk", "gbk"), ("gb18030", "gb18030"),
+                       ("big5", "big5"), ("euc_kr", "euc-kr ks_c_5601-1987"), ("koi8-r", "koi8-r"),
+                       ("cp1251", "windows-1251"), ("iso8859-2", "iso-8859-2"), ("cp1250", "windows-1250")):
+    for _n in _names.split():
+        CHARSETS[_n] = _codec
+RAW_MAX = 2000  # characters of a file name or a display name as written, before it is read
 
 
 def known_charset(name):
-    """The codec name for a character set read here, or None."""
-    try:
-        name = codecs.lookup((name or "us-ascii").strip()).name
-    except (LookupError, ValueError):
-        return None
-    return name if name in CHARSETS else None
+    """The codec for a character set read here, or None."""
+    return CHARSETS.get((name or "us-ascii").strip().lower())
 OUTSIDE = "外から読み込む Office"
 MAX_ENTRIES = 1000  # files in one zip
 REL_MAX = 1024 * 1024  # bytes of one .rels
@@ -261,6 +265,8 @@ def decoded(value):
     A name in a character set not read here comes back as "?", which no rule allows."""
     if value is None:
         return None
+    if len(value[2] if isinstance(value, tuple) else value) > RAW_MAX:
+        return "?"  # reading very many =?...?= words takes time in step with the square of their number
     if isinstance(value, tuple):
         if not known_charset(value[0]):
             return "?"
@@ -530,7 +536,7 @@ def why_suspicious(raw):
     if len(pairs) != 1 or not pairs[0][1]:
         return "from"  # no sender, more than one, or one that cannot be read plainly
     for name, addr in pairs:
-        name = words(name)
+        name = words(name) if len(name) <= RAW_MAX else None
         if name is None or len(name) > SHOWN_MAX:
             return "from"
         name = unicodedata.normalize("NFKC", name)  # a full-width ＠ reads as @

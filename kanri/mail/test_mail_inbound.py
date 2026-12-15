@@ -143,6 +143,30 @@ class OrdinaryParts(unittest.TestCase):
             part = f'Content-Type: text/plain; name="{name}"\r\n\r\nhello'.encode()
             self.assertEqual(M.refused_attachment(raw_mail(part)), "名前に使えない文字がある", name)
 
+    def test_very_long_names_are_quick(self):
+        many = " ".join(["=?UTF-8?B?44GC?="] * 20000) + ".pdf"
+        start = time.monotonic()
+        part = f'Content-Type: application/pdf; name="{many}"\r\n\r\n%PDF-1.7'.encode()
+        self.assertEqual(M.refused_attachment(raw_mail(part)), M.NOT_ALLOWED)
+        self.assertLess(time.monotonic() - start, 0.5)
+        start = time.monotonic()
+        many = " ".join(["=?UTF-8?B?44GC?="] * 40000)
+        self.assertEqual(M.suspicious(f"From: {many} <a@example.com>\r\n\r\nx".encode()), "from")
+        self.assertLess(time.monotonic() - start, 0.5)
+        name = "=?UTF-8?B?" + base64.b64encode(("請求書" * 40 + ".pdf").encode()).decode() + "?="
+        part = f'Content-Type: application/pdf; name="{name}"\r\n\r\n%PDF-1.7'.encode()
+        self.assertIsNone(M.refused_attachment(raw_mail(part)))  # a long Japanese name still passes
+
+    def test_unknown_character_set_names_are_not_kept(self):
+        import encodings
+        before = len(encodings._cache)
+        for i in range(500):
+            M.known_charset(f"x-unknown-{i}")
+        self.assertLess(len(encodings._cache) - before, 5)
+        self.assertEqual(M.known_charset(" Shift_JIS "), "shift_jis")
+        self.assertEqual(M.known_charset("x-sjis"), "shift_jis")
+        self.assertIsNone(M.known_charset("punycode"))
+
     def test_refused_kinds_are_logged_without_names(self):
         m = mail(("秘密の名前.exe", b"MZ"), ("b.XLS", b"x"), ("a.pdf", b"%PDF-1.7"))
         self.assertEqual(M.refused_kinds(m.as_bytes()), "application/octet-stream .exe、application/octet-stream .xls")
@@ -476,7 +500,7 @@ class Suspicious(unittest.TestCase):
         raw = b"From: =?punycode?q?x-" + b"9" * 80000 + b"?= <a@example.com>\r\n\r\nx"
         self.assertEqual(M.suspicious(raw), "from")
         self.assertLess(time.monotonic() - start, 1)
-        self.assertEqual(M.charset(email.message_from_bytes(b"Content-Type: text/html; charset=x-sjis\r\n\r\n")), "utf-8")
+        self.assertEqual(M.charset(email.message_from_bytes(b"Content-Type: text/html; charset=x-unknown\r\n\r\n")), "utf-8")
         self.assertEqual(M.charset(email.message_from_bytes(b"Content-Type: text/html; charset=Shift_JIS\r\n\r\n")), "shift_jis")
         # a name written in another character set (RFC 2231) is not read at all
         self.assertEqual(M.charset(email.message_from_bytes(b"Content-Type: text/html; charset*=utf-7''+AHM-hift_jis\r\n\r\n")), "utf-8")
