@@ -73,7 +73,8 @@ BY_TYPE = {"application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg",
 # the mail's own text and the parts a returned mail carries
 TEXT_PARTS = ("text/plain", "text/html", "text/calendar", "text/rfc822-headers",
               "message/delivery-status", "message/disposition-notification")
-REL_ATTR = re.compile(rb"""\b(targetmode|type)\s*=\s*(["'])(.*?)\2""", re.DOTALL)
+REL_ATTR = re.compile(r"""\b(targetmode|type|target)\s*=\s*(["'])(.*?)\2""", re.DOTALL)
+OUTSIDE = "外から読み込む Office"
 MAX_ENTRIES = 1000  # files in one zip
 NOT_ALLOWED = "通さない種類の添付"
 
@@ -84,24 +85,40 @@ def ending(name):
     return os.path.splitext(name.lower())[1]
 
 
-def loads_from_outside(rels):
-    """True if a .rels file points outside with anything but a hyperlink, or cannot be read plainly
-    (not UTF-8, zero bytes, or the attributes written with character references).
+def another_machine(target):
+    """True if a relationship's target is on another machine: a web address, \\\\host\\share, //host or
+    file://host/. A place next to the file and a drive of this machine (C:\\..., file:///C:/...) are not."""
+    t = target.replace("\\", "/")
+    if t.startswith("//") or t.startswith("file:////"):
+        return True
+    m = re.match(r"([a-z][a-z0-9+.-]*):", t)
+    if not m or len(m.group(1)) == 1:
+        return False  # relative, or a drive letter
+    if m.group(1) == "file":
+        return not t.startswith("file:///")
+    return True
+
+
+def office_relations(rels):
+    """Why an Office file's .rels refuses it, or None: an object that runs (oleObject, also kept inside),
+    a part read from another machine (only hyperlinks may point there), or a .rels that cannot be read
+    plainly (not UTF-8, or zero bytes). Character references in the attributes are read as Word reads them.
     Each <Relationship ...> tag is cut out and looked at on its own, so the time stays in step with the size."""
     if b"\x00" in rels:
-        return True
+        return OUTSIDE
     try:
-        rels.decode("utf-8")
+        text = rels.decode("utf-8").lower()
     except UnicodeDecodeError:
-        return True
-    for piece in rels.lower().split(b"<relationship")[1:]:
-        attrs = dict((k, v) for k, _, v in REL_ATTR.findall(piece.split(b">", 1)[0]))
-        mode, kind = attrs.get(b"targetmode", b"internal"), attrs.get(b"type", b"")
-        if b"&" in mode or b"&" in kind:
-            return True
-        if mode.strip() != b"internal" and not kind.strip().endswith(b"/hyperlink"):
-            return True
-    return False
+        return OUTSIDE
+    for piece in text.split("<relationship")[1:]:
+        attrs = {k: html.unescape(v).strip() for k, _, v in REL_ATTR.findall(piece.split(">", 1)[0])}
+        kind = attrs.get("type", "")
+        if kind.endswith("/oleobject"):
+            return "埋め込んだプログラムのある Office"
+        if attrs.get("targetmode", "internal") != "internal" and not kind.endswith("/hyperlink") \
+                and another_machine(attrs.get("target", "")):
+            return OUTSIDE
+    return None
 
 
 def plain_text(data):
@@ -152,8 +169,10 @@ def refused_zip(data, ext, depth):
                 if office:
                     if lower.endswith("vbaproject.bin") or "/activex/" in lower:
                         return "マクロ入りの Office"
-                    if lower.endswith(".rels") and loads_from_outside(z.read(i)):
-                        return "外から読み込む Office"
+                    if lower.endswith(".rels"):
+                        why = office_relations(z.read(i))
+                        if why:
+                            return why
                     if "/embeddings/" not in lower:
                         continue  # the document's own parts (xml, pictures)
                 if depth >= 2:
@@ -181,12 +200,64 @@ def refused_file(name, data, depth=0):
     return None
 
 
-# Python ends a line at these too, while mail programs end it only at CR LF (or LF)
-ODD_LINE_ENDS = re.compile(rb"\r(?!\n)|[\x0b\x0c\x1c-\x1e]")
+# a CR alone: SMTP does not allow it, and readers differ on whether it ends a line
+ODD_LINE_ENDS = re.compile(rb"\r(?!\n)")
+# a file written into the text (uuencode), which some mail programs show as an attachment
+UUENCODED = re.compile(rb"(?m)^begin(?:-base64)? [0-7]{3,4} \S")
 # what Python notes when it read the headers or the parts in its own way
 ODD_READING = (email.errors.MissingHeaderBodySeparatorDefect, email.errors.FirstHeaderLineIsContinuationDefect,
                email.errors.MisplacedEnvelopeHeaderDefect, email.errors.StartBoundaryNotFoundDefect,
                email.errors.MultipartInvariantViolationDefect, email.errors.NoBoundaryInMultipartDefect)
+
+
+def decoded(value):
+    """A file name as mail programs show it: RFC 2231 pieces joined, and =?UTF-8?B?...?= read."""
+    if value is None:
+        return None
+    value = email.utils.collapse_rfc2231_value(value)
+    if "=?" in value:
+        try:
+            value = str(email.header.make_header(email.header.decode_header(value)))
+        except (UnicodeError, LookupError, email.errors.HeaderParseError):
+            pass  # left as it is; its ending then decides
+    return value
+
+
+def two_readings(part):
+    """True if this part's headers can be read in two ways."""
+    if any(isinstance(d, ODD_READING) for d in part.defects):
+        return True
+    for h in ("Content-Type", "Content-Transfer-Encoding", "Content-Disposition"):
+        if len(part.get_all(h, [])) > 1:
+            return True
+        values = {}
+        for k, v in part.get_params([], header=h):  # name and name* come under one key
+            values.setdefault(k.lower(), set()).add(decoded(v) if isinstance(v, str) else decoded(v))
+        if any(len(v) > 1 for v in values.values()):
+            return True  # the same parameter twice, with different values
+    if part.get_content_type() == "message/rfc822" and \
+            part.get("Content-Transfer-Encoding", "7bit").strip().lower() not in ("7bit", "8bit", "binary"):
+        return True  # an attached mail that is itself encoded
+    filename = decoded(part.get_param("filename", None, "content-disposition"))
+    typename = decoded(part.get_param("name", None, "content-type"))
+    return filename is not None and typename is not None and filename != typename
+
+
+def parts(msg):
+    """(part, name, data) for each part that is not a container. name is None for the mail's own text,
+    else the file name the rules look at (one made from the type when the part has none)."""
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        name = decoded(part.get_param("filename", None, "content-disposition")) or \
+            decoded(part.get_param("name", None, "content-type")) or ""
+        ctype = part.get_content_type()
+        if not name:
+            if ctype in TEXT_PARTS and (part.get_content_disposition() or "") != "attachment":
+                name = None
+            else:
+                name = "x" + BY_TYPE.get(ctype, ".none")
+        yield part, name, part.get_payload(decode=True) or b""
 
 
 def refused_attachment(raw):
@@ -195,33 +266,14 @@ def refused_attachment(raw):
     if ODD_LINE_ENDS.search(raw):
         return "読み方が 2 通りある"
     msg = email.message_from_bytes(raw, policy=email.policy.compat32)
-    for part in msg.walk():
-        if any(isinstance(d, ODD_READING) for d in part.defects):
-            return "読み方が 2 通りある"
-        for h in ("Content-Type", "Content-Transfer-Encoding", "Content-Disposition"):
-            if len(part.get_all(h, [])) > 1:
+    if any(two_readings(part) for part in msg.walk()):
+        return "読み方が 2 通りある"
+    for part, name, data in parts(msg):
+        if name is None:
+            if UUENCODED.search(data):
                 return "読み方が 2 通りある"
-            keys = [k.lower() for k, _ in part.get_params([], header=h)]
-            if len(keys) != len(set(keys)):
-                return "読み方が 2 通りある"  # the same parameter twice, also as name and name*
-        ctype = part.get_content_type()
-        if ctype == "message/rfc822" and \
-                part.get("Content-Transfer-Encoding", "7bit").strip().lower() not in ("7bit", "8bit", "binary"):
-            return "読み方が 2 通りある"  # an attached mail that is itself encoded
-        if part.is_multipart():
-            continue
-        filename = part.get_param("filename", None, "content-disposition")
-        typename = part.get_param("name", None, "content-type")
-        if filename is not None and typename is not None and \
-                email.utils.collapse_rfc2231_value(filename) != email.utils.collapse_rfc2231_value(typename):
-            return "読み方が 2 通りある"
-        name = part.get_filename() or ""
-        attached = (part.get_content_disposition() or "") == "attachment"
-        if not name:
-            if ctype in TEXT_PARTS and not attached:
-                continue  # the mail's own text
-            name = "x" + BY_TYPE.get(ctype, ".none")
-        why = refused_file(name, part.get_payload(decode=True) or b"")
+            continue  # the mail's own text
+        why = refused_file(name, data)
         if why:
             return why
     return None
@@ -243,7 +295,10 @@ PDF_ACTION = re.compile(rb"/(?:JavaScript|JS|Launch)(?![A-Za-z0-9])")
 # what keeps the inside of a PDF from being read here: encryption, XFA forms, packing other than Flate,
 # and packing laid twice
 PDF_UNSEEN = re.compile(rb"/(?:Encrypt|XFA|Crypt|ASCIIHexDecode|AHx|ASCII85Decode|A85|LZWDecode|LZW"
-                        rb"|RunLengthDecode|RL)(?![A-Za-z0-9])|/Filter\s*\[[^\]]*/[A-Za-z]+[^\]]*/[A-Za-z]")
+                        rb"|RunLengthDecode|RL)(?![A-Za-z0-9])")
+PDF_FILTERS = re.compile(rb"/Filter\s*\[")
+PDF_NAME = re.compile(rb"/[A-Za-z0-9]+")
+SHOWN_MAX = 1000  # characters of a link's text or a display name looked at
 PDF_HEX = re.compile(rb"#([0-9A-Fa-f]{2})")
 PDF_STREAM = re.compile(rb"stream(?:\r\n|\r|\n)")
 PDF_BUDGET = 64 * 1024 * 1024  # bytes unpacked from the streams of one mail, at most
@@ -289,20 +344,21 @@ class Links(html.parser.HTMLParser):
     """Finds a link whose visible text shows an address that is not where the link goes."""
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.href, self.text, self.found = None, [], False
+        self.href, self.text, self.size, self.found = None, [], 0, False
 
     def handle_starttag(self, tag, attrs):
         if tag == "a":
             self.close_link()
-            self.href, self.text = dict(attrs).get("href") or "", []
+            self.href, self.text, self.size = dict(attrs).get("href") or "", [], 0
 
     def handle_endtag(self, tag):
         if tag == "a":
             self.close_link()
 
     def handle_data(self, data):
-        if self.href is not None:
-            self.text.append(data)
+        if self.href is not None:  # only the start of a link's text is kept
+            self.text.append(data[:SHOWN_MAX - self.size])
+            self.size += len(self.text[-1])
 
     def close_link(self):
         if self.href is None:
@@ -312,7 +368,20 @@ class Links(html.parser.HTMLParser):
             goes = where_it_goes(self.href)
             if not goes or any(not h or not same_site(h, goes) for h in shown):
                 self.found = True
-        self.href, self.text = None, []
+        self.href, self.text, self.size = None, [], 0
+
+
+def unseen(data):
+    """True if the PDF data names a kind of packing or encryption not read here, or lays packings on top
+    of each other (/Filter [/A /B]). Each /Filter [ is followed only up to a short length."""
+    if PDF_UNSEEN.search(data):
+        return True
+    for m in PDF_FILTERS.finditer(data):
+        piece = data[m.end():m.end() + 256]
+        close = piece.find(b"]")
+        if close < 0 or len(PDF_NAME.findall(piece[:close])) > 1:
+            return True
+    return False
 
 
 def pdf_mark(data):
@@ -324,7 +393,7 @@ def pdf_mark(data):
     plain = unpack(data)
     if PDF_ACTION.search(plain):
         return "pdf"
-    if PDF_UNSEEN.search(plain):
+    if unseen(plain):
         return "unseen"
     view, budget, pos = memoryview(data), PDF_BUDGET, 0
     while True:
@@ -342,16 +411,17 @@ def pdf_mark(data):
         out = unpack(out)
         if PDF_ACTION.search(out):
             return "pdf"
-        if PDF_UNSEEN.search(out) or budget <= 0:
+        if unseen(out) or budget <= 0:
             return "unseen"  # packed inside, or too much to look through
         pos = end + len(b"endstream")
 
 
-def pdfs(data):
-    """The PDF files in a part: the part itself, or those in a zip (the rules above have checked its size)."""
-    if data.startswith(b"%PDF-"):
+def pdfs(name, data):
+    """The PDF files of an attached file that the rules above passed: the file itself, or those in a zip
+    (the rules have checked the sizes in it)."""
+    if ending(name) == ".pdf":
         yield data
-    elif data.startswith(b"PK\x03\x04"):
+    elif ending(name) == ".zip":
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for i in z.infolist():
                 head = z.open(i).read(5) if not i.is_dir() else b""
@@ -392,18 +462,18 @@ def why_suspicious(raw):
             name = str(email.header.make_header(email.header.decode_header(name)))
         except (UnicodeError, LookupError, email.errors.HeaderParseError):
             return "from"
+        if len(name) > SHOWN_MAX:
+            return "from"
         name = unicodedata.normalize("NFKC", name)  # a full-width ＠ reads as @
         if any(m.lower() != addr.lower() for m in MAIL_TEXT.findall(name)):
             return "from"
-    for part in msg.walk():
-        if part.is_multipart():
-            continue
-        data = part.get_payload(decode=True) or b""
-        for pdf in pdfs(data):
-            mark = pdf_mark(pdf)
-            if mark:
-                return mark
-        if part.get_content_type() == "text/html":
+    for part, name, data in parts(msg):
+        if name is not None:
+            for pdf in pdfs(name, data):
+                mark = pdf_mark(pdf)
+                if mark:
+                    return mark
+        elif part.get_content_type() == "text/html":
             links = Links()
             links.feed(data.decode(charset(part), "replace"))
             links.close()

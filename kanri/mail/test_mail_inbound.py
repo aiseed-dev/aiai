@@ -6,6 +6,7 @@
 import http.client
 import importlib.machinery
 import importlib.util
+import base64
 import io
 import os
 import socket
@@ -150,7 +151,7 @@ class Office(unittest.TestCase):
         self.assertEqual(check(mail(("a.docx", office(("word/activeX/activeX1.bin", b"x"))))), "マクロ入りの Office")
 
     def test_outside_parts_refused(self):
-        for kind in (b"attachedTemplate", b"oleObject", b"frame", b"subDocument"):
+        for kind in (b"attachedTemplate", b"frame", b"subDocument"):
             rels = EXT % kind
             for r in (rels, rels.replace(b'"', b"'"), rels.replace(b"<Relationship ", b"<Relationship\n")):
                 self.assertEqual(check(mail(("a.docx", office(("word/_rels/settings.xml.rels", r))))),
@@ -163,9 +164,28 @@ class Office(unittest.TestCase):
         for kind in (b"image", b"externalLinkPath", b"anythingNew"):
             self.assertEqual(check(mail(("a.docx", office(("word/_rels/document.xml.rels", EXT % kind))))),
                              "外から読み込む Office", kind)
-        self.assertEqual(check(mail(("a.docx", office(("word/_rels/document.xml.rels",
-                                                         EXT.replace(b'"External"', b'"&#69;xternal"') % b"hyperlink"))))),
-                         "外から読み込む Office")
+        self.assertEqual(check(mail(("a.docx", office(("word/_rels/settings.xml.rels",
+                                                         EXT.replace(b'"External"', b'"&#69;xternal"') % b"attachedTemplate"))))),
+                         "外から読み込む Office")  # a character reference reads as Word reads it
+
+    def test_outside_only_on_another_machine_is_refused(self):
+        def rels(target, kind=b"attachedTemplate"):
+            return check(mail(("a.docx", office(("word/_rels/settings.xml.rels",
+                                                 (EXT % kind).replace(b"http://example.com/t", target))))))
+        for t in (b"https://example.com/t.dotm", b"\\\\host\\share\\t.dotm", b"//host/t", b"file://host/t.dotm",
+                  b"file:////host/share/t.dotm", b"smb://host/t"):
+            self.assertEqual(rels(t), "外から読み込む Office", t)
+        for t in (b"file:///C:\\Users\\a\\Normal.dotm", b"C:\\Users\\a\\Normal.dotm", b"other.xlsx", b"../b/other.xlsx"):
+            self.assertIsNone(rels(t), t)
+        self.assertIsNone(rels(b"other.xlsx", b"externalLinkPath"))
+        self.assertEqual(rels(b"&#104;ttps://example.com/t.dotm"), "外から読み込む Office")  # read as Word reads it
+
+    def test_objects_that_run_are_refused_wherever_kept(self):
+        inside = (b'<Relationships><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+                  b'relationships/oleObject" Target="media/image2.bin"/></Relationships>')
+        for r in (inside, EXT % b"oleObject"):
+            self.assertEqual(check(mail(("a.docx", office(("word/_rels/document.xml.rels", r))))),
+                             "埋め込んだプログラムのある Office")
 
     def test_rels_must_be_plain_utf8(self):
         rels = (EXT % b"attachedTemplate").decode()
@@ -260,9 +280,28 @@ class TwoReadings(unittest.TestCase):
                      b"From: a@example.com\r\nX-A: b\r\r\n",                    # a CR alone
                      b"From: a@example.com\r\nX-A: b\n\x0c"):                     # a form feed
             self.assertEqual(M.refused_attachment(head + tail), "読み方が 2 通りある", head)
-        for c in (b"\x0b", b"\x0c", b"\x1c"):  # Python ends a line at these, mail programs do not
-            raw = b"From: a@example.com\r\nContent-Type: text/plain\r\n\r\nhello" + c + b"--B\r\n"
-            self.assertEqual(M.refused_attachment(raw), "読み方が 2 通りある", c)
+        for c in (b"\x0b", b"\x0c", b"\x1c"):  # in the text they change nothing: a printed page break and the like
+            raw = b"From: a@example.com\r\nContent-Type: text/plain\r\n\r\nhello" + c + b"page 2\r\n"
+            self.assertIsNone(M.refused_attachment(raw), c)
+
+    def test_file_written_into_the_text(self):
+        raw = b"From: a@example.com\r\nContent-Type: text/plain\r\n\r\nhello\r\nbegin 644 a.exe\r\nM...\r\nend\r\n"
+        self.assertEqual(M.refused_attachment(raw), "読み方が 2 通りある")
+        raw = b"From: a@example.com\r\nContent-Type: text/plain\r\n\r\nWe begin 644 rows\r\n"
+        self.assertIsNone(M.refused_attachment(raw))
+
+    def test_japanese_file_names_pass(self):
+        enc = "=?UTF-8?B?6KuL5rGC5pu4LnBkZg==?="  # 請求書.pdf
+        pct = "%E8%AB%8B%E6%B1%82%E6%9B%B8.pdf"
+        for ct, cd in ((f'application/pdf; name="{enc}"', f"attachment; filename*=UTF-8''{pct}"),
+                       (f'application/pdf; name="{enc}"', f'attachment; filename="{enc}"'),
+                       ("application/pdf", f"attachment; filename*=UTF-8''{pct}"),
+                       ("application/pdf", f'attachment; filename="a.pdf"; filename*=UTF-8\'\'a.pdf')):
+            part = f"Content-Type: {ct}\r\nContent-Disposition: {cd}\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0=".encode()
+            self.assertIsNone(M.refused_attachment(raw_mail(part)), (ct, cd))
+        part = (f'Content-Type: application/octet-stream; name="=?UTF-8?B?YS5leGU=?="\r\n'  # a.exe
+                f'Content-Disposition: attachment; filename="=?UTF-8?B?YS5leGU=?="\r\n\r\nMZ').encode()
+        self.assertEqual(M.refused_attachment(raw_mail(part)), M.NOT_ALLOWED)
 
 
 def html_mail(body, sender="a@example.com"):
@@ -355,6 +394,28 @@ class Suspicious(unittest.TestCase):
                      b"<< /XFA 7 0 R >>", b"<< /Filter [/FlateDecode /FlateDecode] >>\nstream\nx\nendstream",
                      b"<< /Filter /FlateDecode >>\nstream\n" + zlib.compress(b"<< /Filter /LZWDecode >>") + b"\nendstream"):
             self.assertEqual(odd(mail(("a.pdf", b"%PDF-1.7\n" + body))), "unseen", body[:30])
+
+    def test_pdf_and_zip_looked_into_only_as_files(self):
+        z = zipped(("in.pdf", b"%PDF-1.7\n<< /S /Launch >>" + b"\x00" * 1000))
+        for data in (z, b"%PDF-1.7\n<< /S /Launch >>"):
+            raw = (b"From: a@example.com\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+                   + base64.encodebytes(data))
+            self.assertIsNone(M.suspicious(raw))  # the mail's own text, not a file
+
+    def test_only_the_start_of_a_link_text_is_kept(self):
+        links = M.Links()
+        links.feed('<a href="https://x.example/">')
+        for _ in range(100):
+            links.feed("a" * 1000 + "<b>b</b>")  # the text comes in many pieces
+        self.assertLessEqual(sum(map(len, links.text)), M.SHOWN_MAX)
+
+    def test_long_shapes_are_quick(self):
+        start = time.monotonic()
+        self.assertEqual(M.pdf_mark(b"%PDF-1.7\n/Filter[/" + b"a" * 100000 + b" " * 100000), "unseen")
+        self.assertIsNone(M.pdf_mark(b"%PDF-1.7\n" + b"/Filter [/FlateDecode] " * 20000))
+        self.assertIsNone(odd(html_mail('<a href="https://x.example/">' + "\ufdfa" * 300000 + "</a>")))
+        self.assertEqual(M.suspicious(b'From: "' + b"a" * 200000 + b'" <a@example.com>\r\n\r\nx'), "from")
+        self.assertLess(time.monotonic() - start, 2)
 
     def test_streams_without_end_are_quick(self):
         start = time.monotonic()
