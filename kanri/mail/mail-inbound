@@ -72,9 +72,18 @@ ACTIVE = re.compile(r"<\s*(script|iframe|frame|object|embed|form|input|foreignob
                     r"|http-equiv\s*=\s*[\"']?\s*refresh"
                     r"|data:\s*text/html")
 # an Office file that loads a template or an object from outside when it is opened
-EXTERNAL = re.compile(rb"<Relationship\b[^>]*?Type=\"[^\"]*/(attachedTemplate|oleObject|frame|subDocument)\""
-                      rb"[^>]*?TargetMode=\"External\"|<Relationship\b[^>]*?TargetMode=\"External\"[^>]*?"
-                      rb"Type=\"[^\"]*/(attachedTemplate|oleObject|frame|subDocument)\"")
+OUTSIDE_TYPES = (b"/attachedtemplate", b"/oleobject", b"/frame", b"/subdocument")
+MAX_ENTRIES = 1000  # files in one zip
+
+
+def loads_from_outside(rels):
+    """True if a .rels file has an outside relationship of a refused type.
+    Each <Relationship ...> tag is cut out and looked at on its own, so the time stays in step with the size."""
+    for piece in rels.lower().split(b"<relationship")[1:]:
+        tag = piece.split(b">", 1)[0]
+        if b"targetmode" in tag and b"external" in tag and any(t in tag for t in OUTSIDE_TYPES):
+            return True
+    return False
 
 
 def refused_name(name):
@@ -121,6 +130,8 @@ def refused_zip(data, depth):
     Looks at every file in it, and into zip files in it, two levels deep."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
+            if len(z.infolist()) > MAX_ENTRIES:
+                return "中のファイルが多すぎる zip"
             total = 0
             for i in z.infolist():
                 if i.flag_bits & 0x1:
@@ -137,7 +148,7 @@ def refused_zip(data, depth):
                 if i.is_dir():
                     continue
                 inner = z.read(i)
-                if lower.endswith(".rels") and EXTERNAL.search(inner):
+                if lower.endswith(".rels") and loads_from_outside(inner):
                     return "外から読み込む Office"
                 if lower.endswith(".zip") and depth >= 2:
                     return "zip の中の zip が深すぎる"

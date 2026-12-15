@@ -12,6 +12,7 @@ import gzip
 import socket
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from email.message import EmailMessage
@@ -138,6 +139,21 @@ class Inside(unittest.TestCase):
 
     def test_outside_template_refused(self):
         self.assertEqual(check(mail(("a.docx", office(("word/_rels/settings.xml.rels", EXT_TEMPLATE))))), "外から読み込む Office")
+
+
+    def test_outside_template_in_single_quotes_refused(self):
+        rels = EXT_TEMPLATE.replace(b'"', b"'")
+        self.assertEqual(check(mail(("a.docx", office(("word/_rels/settings.xml.rels", rels))))), "外から読み込む Office")
+
+    def test_many_relationship_tags_are_quick(self):
+        rels = b"<Relationship " * 20000  # 260 KB; took minutes with the old pattern
+        start = time.monotonic()
+        self.assertIsNone(check(mail(("a.docx", office(("word/_rels/a.rels", rels))))))
+        self.assertLess(time.monotonic() - start, 2)
+
+    def test_too_many_files_in_zip_refused(self):
+        many = zipped(*((f"{i}.txt", b"") for i in range(1001)))
+        self.assertEqual(check(mail(("a.zip", many))), "中のファイルが多すぎる zip")
 
 
 class Pages(unittest.TestCase):
