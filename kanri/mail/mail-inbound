@@ -11,21 +11,18 @@ The outcome goes back in the response header X-Mail-Inbound; the Worker looks at
   rejected           Dovecot refused the sender or the body permanently (refused permanently as well)
   (none)             everything else: wrong token, Dovecot down, a temporary refusal, and so on.
                      The Worker fails, and the sending server tries again later
-Attachments that run programs are refused (rejected), so the sender is told. By name: programs and
-scripts, disk images, Office files with macros, rar and 7z. By what is inside, whatever the name:
-Windows programs, Office files with macros or with a password, Office files that load a template or
-an object from outside, web pages and svg pictures with scripts, forms or redirects, and zip files
-that hold one of these, have a password, or cannot be read. Nothing is compared with known viruses.
+Only some kinds of attachment pass: pdf, png, jpg, text (txt, adoc, md, csv), Word, Excel and PowerPoint
+without macros or outside parts, and zip files that hold only these. The name's ending and the first
+bytes must agree. Everything else is refused (rejected), so the sender is told; so is a mail that can
+be read in two ways. Nothing is compared with known viruses.
 Only the standard library is used.
 """
 import email
 import email.policy
-import gzip
+import email.utils
 import hmac
-import html
 import io
 import os
-import re
 import smtplib
 import sys
 import threading
@@ -50,30 +47,29 @@ def address(value):
     return value
 
 
-# file name endings that run a program or carry one
-REFUSED = (".exe", ".scr", ".js", ".vbs", ".bat", ".cmd", ".ps1", ".msi", ".lnk", ".hta", ".jar",
-           ".com", ".pif", ".cpl", ".msc", ".wsf", ".chm", ".xll", ".one",
-           ".iso", ".img", ".vhd", ".vhdx",
-           ".rar", ".7z",  # archives that cannot be looked into with the standard library
-           ".docm", ".xlsm", ".pptm", ".dotm", ".xlam")
-MARKUP = (".html", ".htm", ".xhtml", ".shtml", ".mht", ".mhtml", ".svg", ".svgz")
-MARKUP_TYPES = ("text/html", "image/svg+xml", "application/xhtml+xml", "multipart/related")
-OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # old Office files (.doc, .xls, .ppt) and password-locked new ones
-
-
-def u16(text):
-    return text.encode("utf-16-le")
-
-
-# parts of a page that run code, ask for input, or send the reader elsewhere
-ACTIVE = re.compile(r"<\s*(script|iframe|frame|object|embed|form|input|foreignobject)\b"
-                    r"|[\s/\"']on[a-z]+\s*="
-                    r"|(java|vb)script:"
-                    r"|http-equiv\s*=\s*[\"']?\s*refresh"
-                    r"|data:\s*text/html")
-# an Office file that loads a template or an object from outside when it is opened
+# Only these kinds of attachment pass. The name's ending and the file's first bytes must agree.
+# Everything else is refused, so a kind nobody thought of is refused too.
+TEXT = (".txt", ".adoc", ".md", ".csv")
+OFFICE = (".docx", ".xlsx", ".pptx")
+FIRST_BYTES = {".pdf": (b"%PDF-",), ".png": (b"\x89PNG\r\n\x1a\n",), ".jpg": (b"\xff\xd8\xff",),
+               ".jpeg": (b"\xff\xd8\xff",), ".zip": (b"PK\x03\x04",)}
+for _e in OFFICE:
+    FIRST_BYTES[_e] = (b"PK\x03\x04",)
+ALLOWED = tuple(FIRST_BYTES) + TEXT
+# a part with no file name is looked at as if its name ended like this
+BY_TYPE = {"application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg", "application/zip": ".zip"}
+# the mail's own text and the parts a returned mail carries
+TEXT_PARTS = ("text/plain", "text/html", "text/calendar", "text/rfc822-headers",
+              "message/delivery-status", "message/disposition-notification")
 OUTSIDE_TYPES = (b"/attachedtemplate", b"/oleobject", b"/frame", b"/subdocument")
 MAX_ENTRIES = 1000  # files in one zip
+NOT_ALLOWED = "通さない種類の添付"
+
+
+def ending(name):
+    """The lower-case ending of a file name ("a.PDF" -> ".pdf"). A name with a dot or a space at the end
+    has no allowed ending, so it is refused."""
+    return os.path.splitext(name.lower())[1]
 
 
 def loads_from_outside(rels):
@@ -86,94 +82,108 @@ def loads_from_outside(rels):
     return False
 
 
-def refused_name(name):
-    """The refused ending of a file name, or None."""
-    name = name.strip().lower().rstrip(". ")
-    return next((e for e in REFUSED if name.endswith(e)), None)
+def plain_text(data):
+    """True if the data reads as text: no zero bytes, unless it is utf-16 with its mark at the start."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return True
+    return b"\x00" not in data
 
 
-def refused_markup(data):
-    """Why a web page or an svg picture is refused, or None. A plain page or picture passes."""
-    if data[:2] == b"\x1f\x8b":  # .svgz
-        try:
-            data = gzip.GzipFile(fileobj=io.BytesIO(data)).read(MAX_BYTES + 1)
-        except (OSError, EOFError):
-            return "読めない svgz"
-    # utf-16 pages turn into plain letters once the zero bytes are taken out
-    text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", data.decode("utf-8", "replace"))
-    text = html.unescape(html.unescape(text)).lower()
-    flat = re.sub(r"\s", "", text)  # "java script:" with a tab or a new line inside works too
-    if ACTIVE.search(text) or re.search(r"(java|vb)script:", flat):
-        return "動く部分か入力の欄がある Web のページか svg"
-    return None
-
-
-def refused_content(name, ctype, data, depth):
-    """Why one file is refused by what is inside it, or None."""
-    if data[:2] == b"MZ":
-        return "Windows のプログラム"
-    if data[:8] == OLE:
-        if u16("EncryptedPackage") in data:
-            return "パスワード付きの Office"
-        if u16("_VBA_PROJECT") in data:
-            return "マクロ入りの Office"
+def zip_entries_count(data):
+    """The number of files the zip says it holds, read from its last record, or None if the zip is not plain.
+    A plain zip starts with a file and ends with that record (no data before or after, no zip64)."""
+    end = data.rfind(b"PK\x05\x06", max(0, len(data) - 22 - 65535))
+    if end < 0 or end + 22 > len(data):
         return None
-    if data[:4] == b"PK\x03\x04" or name.lower().endswith(".zip"):
-        return refused_zip(data, depth)
-    if name.lower().endswith(MARKUP) or ctype in MARKUP_TYPES:
-        return refused_markup(data)
-    return None
+    count = int.from_bytes(data[end + 10:end + 12], "little")
+    comment = int.from_bytes(data[end + 20:end + 22], "little")
+    if end + 22 + comment != len(data) or count == 0xFFFF:
+        return None
+    return count
 
 
-def refused_zip(data, depth):
+def refused_zip(data, ext, depth):
     """Why a zip file (or a new Office file, which is a zip) is refused, or None.
-    Looks at every file in it, and into zip files in it, two levels deep."""
+    In a zip, every file must be an allowed kind; in an Office file, the macros, outside parts
+    and embedded objects that run code are refused."""
+    count = zip_entries_count(data)
+    if count is None:
+        return "読めない zip"
+    if count > MAX_ENTRIES:
+        return "中のファイルが多すぎる zip"
+    office = ext in OFFICE
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
-            if len(z.infolist()) > MAX_ENTRIES:
-                return "中のファイルが多すぎる zip"
+            infos = z.infolist()
+            if len(infos) != count or min((i.header_offset for i in infos), default=0) != 0:
+                return "読めない zip"
             total = 0
-            for i in z.infolist():
+            for i in infos:
                 if i.flag_bits & 0x1:
                     return "パスワード付きの zip"
                 total += i.file_size
                 if i.file_size > MAX_BYTES or total > 4 * MAX_BYTES:
                     return "中が大きすぎる zip"
-                lower = i.filename.lower()
-                bad = refused_name(lower)
-                if bad:
-                    return f"zip の中の {bad}"
-                if lower.endswith("vbaproject.bin"):
-                    return "マクロ入りの Office"
                 if i.is_dir():
                     continue
-                inner = z.read(i)
-                if lower.endswith(".rels") and loads_from_outside(inner):
-                    return "外から読み込む Office"
-                if lower.endswith(".zip") and depth >= 2:
+                lower = i.filename.lower()
+                if office:
+                    if lower.endswith("vbaproject.bin") or "/activex/" in lower:
+                        return "マクロ入りの Office"
+                    if lower.endswith(".rels") and loads_from_outside(z.read(i)):
+                        return "外から読み込む Office"
+                    if "/embeddings/" not in lower:
+                        continue  # the document's own parts (xml, pictures)
+                if depth >= 2:
                     return "zip の中の zip が深すぎる"
-                why = refused_content(lower, "", inner, depth + 1)
+                why = refused_file(i.filename, z.read(i), depth + 1)
                 if why:
-                    return why if why.startswith(("zip の中", "マクロ", "外から", "パスワード")) else f"zip の中の {why}"
+                    return why
     except (zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError, EOFError, ValueError, OSError):
         return "読めない zip"
     return None
 
 
+def refused_file(name, data, depth=0):
+    """Why one attached file is refused, or None."""
+    ext = ending(name)
+    if ext not in ALLOWED:
+        return NOT_ALLOWED
+    if ext in TEXT:
+        return None if plain_text(data) else "中身が文字でない"
+    if not data.startswith(FIRST_BYTES[ext]):
+        return "名前と中身が合わない"
+    if ext == ".zip" or ext in OFFICE:
+        return refused_zip(data, ext, depth)
+    return None
+
+
 def refused_attachment(raw):
     """Why the mail is refused for an attachment, or None. Never says the file name.
-    The mail's own text (its html body) is not an attachment and is not looked at here."""
-    msg = email.message_from_bytes(raw, policy=email.policy.default)
+    A mail that can be read in two ways is refused too."""
+    msg = email.message_from_bytes(raw, policy=email.policy.compat32)
     for part in msg.walk():
-        if part.is_multipart() or part.get_content_type() == "message/rfc822":
+        for h in ("Content-Type", "Content-Transfer-Encoding", "Content-Disposition"):
+            if len(part.get_all(h, [])) > 1:
+                return "読み方が 2 通りある"
+        ctype = part.get_content_type()
+        if ctype == "message/rfc822" and \
+                part.get("Content-Transfer-Encoding", "7bit").strip().lower() not in ("7bit", "8bit", "binary"):
+            return "読み方が 2 通りある"  # an attached mail that is itself encoded
+        if part.is_multipart():
             continue
+        filename = part.get_param("filename", None, "content-disposition")
+        typename = part.get_param("name", None, "content-type")
+        if filename is not None and typename is not None and \
+                email.utils.collapse_rfc2231_value(filename) != email.utils.collapse_rfc2231_value(typename):
+            return "読み方が 2 通りある"
         name = part.get_filename() or ""
-        if not name and part.get_content_disposition() != "attachment":
-            continue
-        bad = refused_name(name)
-        if bad:
-            return bad
-        why = refused_content(name, part.get_content_type(), part.get_payload(decode=True) or b"", 0)
+        attached = (part.get_content_disposition() or "") == "attachment"
+        if not name:
+            if ctype in TEXT_PARTS and not attached:
+                continue  # the mail's own text
+            name = "x" + BY_TYPE.get(ctype, ".none")
+        why = refused_file(name, part.get_payload(decode=True) or b"")
         if why:
             return why
     return None

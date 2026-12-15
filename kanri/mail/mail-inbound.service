@@ -16,8 +16,9 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 RestrictAddressFamilies=AF_INET AF_INET6
-# at most 4 mails of 26 MiB at once (MAX_AT_ONCE in mail-inbound), with room to spare
-MemoryMax=512M
+# at most 4 mails of 26 MiB at once (MAX_AT_ONCE in mail-inbound); checking the attachments
+# of one such mail takes about 130 MiB more (2026-12-15), so 4 take about 650 MiB
+MemoryMax=1G
 
 [Install]
 WantedBy=multi-user.target

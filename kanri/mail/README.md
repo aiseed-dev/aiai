@@ -16,7 +16,7 @@ Worker が deb2 の受け口に渡します。送るのは deb2 から直接で�
 | [postfix-dovecot/opendkim.conf](postfix-dovecot/opendkim.conf) | `/etc/opendkim.conf` |
 | [postfix-dovecot/sender_login.example](postfix-dovecot/sender_login.example) | `/etc/postfix/sender_login`(`<名前>` を替え、`postmap` を打つ) |
 | [postfix-dovecot/virtual.example](postfix-dovecot/virtual.example) | `/etc/postfix/virtual`(同じ) |
-| [mail-inbound](mail-inbound) | `/usr/local/sbin/mail-inbound`。Worker から届いたメールを Dovecot に LMTP で渡す受け口。プログラムが動く添付は断る。標準ライブラリだけ |
+| [mail-inbound](mail-inbound) | `/usr/local/sbin/mail-inbound`。Worker から届いたメールを Dovecot に LMTP で渡す受け口。決めた種類の添付だけを通す。標準ライブラリだけ |
 | [test_mail_inbound.py](test_mail_inbound.py) | 受け口の添付の確かめのテスト。`python3 kanri/mail/test_mail_inbound.py` |
 | [mail-inbound.service](mail-inbound.service) | `/etc/systemd/system/` |
 | [worker.js](worker.js) | Cloudflare の Email Worker(deb2 には置かない) |

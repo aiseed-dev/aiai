@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests for mail-inbound's attachment check.
+"""Tests for mail-inbound's attachment check: only the allowed kinds pass.
 
     python3 kanri/mail/test_mail_inbound.py
 """
@@ -8,7 +8,6 @@ import importlib.machinery
 import importlib.util
 import io
 import os
-import gzip
 import socket
 import tempfile
 import threading
@@ -37,6 +36,9 @@ def load():
 
 
 M = load()
+PDF = b"%PDF-1.7\n..."
+PNG = b"\x89PNG\r\n\x1a\n...."
+JPG = b"\xff\xd8\xff\xe0...."
 
 
 def mail(*files):
@@ -66,159 +68,155 @@ def zipped(*entries, encrypted=False):
 
 
 def office(*entries):
-    return zipped(("[Content_Types].xml", b"<Types/>"), *entries)
+    return zipped(("[Content_Types].xml", b"<Types/>"), ("word/document.xml", b"<w/>"), *entries)
 
 
-OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
-EXT_TEMPLATE = (b'<Relationships><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
-                b'relationships/attachedTemplate" Target="http://example.com/t.dotm" TargetMode="External"/></Relationships>')
-EXT_LINK = (b'<Relationships><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
-            b'relationships/hyperlink" Target="https://example.com/" TargetMode="External"/></Relationships>')
+EXT = (b'<Relationships><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+       b'relationships/%s" Target="http://example.com/t" TargetMode="External"/></Relationships>')
 
 
 def check(m):
     return M.refused_attachment(m.as_bytes())
 
 
-class Names(unittest.TestCase):
+def raw_mail(part):
+    """A mail with one hand-written part, for header shapes EmailMessage will not write."""
+    return (b'From: a@example.com\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="B"\r\n\r\n'
+            b"--B\r\nContent-Type: text/plain\r\n\r\nhello\r\n--B\r\n" + part + b"\r\n--B--\r\n")
+
+
+class Allowed(unittest.TestCase):
     def test_plain_mail_passes(self):
         self.assertIsNone(check(mail()))
 
-    def test_documents_pass(self):
-        self.assertIsNone(check(mail(("見積.pdf", b"%PDF"), ("表.xlsx", b"x"), ("文.docx", b"x"), ("写真.jpg", b"x"))))
+    def test_allowed_kinds_pass(self):
+        self.assertIsNone(check(mail(("見積.pdf", PDF), ("a.PNG", PNG), ("写真.jpeg", JPG), ("b.jpg", JPG),
+                                     ("メモ.txt", "こんにちは".encode()), ("表.csv", "a,b".encode("cp932")),
+                                     ("c.adoc", b"= x"), ("d.md", b"# x"), ("e.txt", "x".encode("utf-16")))))
 
-    def test_program_refused(self):
-        self.assertEqual(check(mail(("invoice.exe", b"MZ"))), ".exe")
+    def test_office_passes(self):
+        self.assertIsNone(check(mail(("a.docx", office()), ("b.xlsx", office()), ("c.pptx", office()))))
 
-    def test_upper_case_and_trailing_dot(self):
-        self.assertEqual(check(mail(("INVOICE.PDF.EXE.", b"MZ"))), ".exe")
+    def test_office_with_outside_link_passes(self):
+        self.assertIsNone(check(mail(("a.docx", office(("word/_rels/document.xml.rels", EXT % b"hyperlink"))))))
 
-    def test_japanese_name(self):
-        self.assertEqual(check(mail(("請求書.js", b"x"))), ".js")
-
-    def test_macro_office_refused(self):
-        self.assertEqual(check(mail(("集計.xlsm", b"x"))), ".xlsm")
-
-    def test_rar_and_7z_refused(self):
-        self.assertEqual(check(mail(("a.rar", b"Rar!"))), ".rar")
-        self.assertEqual(check(mail(("a.7z", b"7z"))), ".7z")
-        self.assertEqual(check(mail(("a.zip", zipped(("b.RAR", b"x"))))), "zip の中の .rar")
-
-    def test_disk_image_refused(self):
-        self.assertEqual(check(mail(("doc.iso", b"x"))), ".iso")
-
-    def test_attached_mail_is_looked_into(self):
-        inner = mail(("run.bat", b"x"))
-        outer = mail()
-        outer.add_attachment(inner)
-        self.assertEqual(check(outer), ".bat")
-
-
-class Inside(unittest.TestCase):
-    def test_renamed_program_refused(self):
-        self.assertEqual(check(mail(("invoice.pdf", b"MZ\x90\x00"))), "Windows のプログラム")
-
-    def test_new_names_refused(self):
-        for n in ("a.xll", "a.one", "a.vhdx", "a.chm"):
-            self.assertIsNotNone(check(mail((n, b"x"))), n)
-
-    def test_old_office_with_macro_refused(self):
-        self.assertEqual(check(mail(("a.xls", OLE + b"x" * 100 + "_VBA_PROJECT_CUR".encode("utf-16-le")))), "マクロ入りの Office")
-
-    def test_old_office_without_macro_passes(self):
-        self.assertIsNone(check(mail(("a.doc", OLE + "WordDocument".encode("utf-16-le")))))
-
-    def test_locked_office_refused(self):
-        self.assertEqual(check(mail(("a.docx", OLE + "EncryptedPackage".encode("utf-16-le")))), "パスワード付きの Office")
-
-    def test_new_office_passes(self):
-        self.assertIsNone(check(mail(("a.docx", office(("word/document.xml", b"<w/>"), ("word/_rels/document.xml.rels", EXT_LINK))))))
-
-    def test_new_office_with_macro_refused(self):
-        self.assertEqual(check(mail(("a.docx", office(("word/vbaProject.bin", b"x"))))), "マクロ入りの Office")
-
-    def test_outside_template_refused(self):
-        self.assertEqual(check(mail(("a.docx", office(("word/_rels/settings.xml.rels", EXT_TEMPLATE))))), "外から読み込む Office")
-
-
-    def test_outside_template_in_single_quotes_refused(self):
-        rels = EXT_TEMPLATE.replace(b'"', b"'")
-        self.assertEqual(check(mail(("a.docx", office(("word/_rels/settings.xml.rels", rels))))), "外から読み込む Office")
-
-    def test_many_relationship_tags_are_quick(self):
-        rels = b"<Relationship " * 20000  # 260 KB; took minutes with the old pattern
-        start = time.monotonic()
-        self.assertIsNone(check(mail(("a.docx", office(("word/_rels/a.rels", rels))))))
-        self.assertLess(time.monotonic() - start, 2)
-
-    def test_too_many_files_in_zip_refused(self):
-        many = zipped(*((f"{i}.txt", b"") for i in range(1001)))
-        self.assertEqual(check(mail(("a.zip", many))), "中のファイルが多すぎる zip")
-
-
-class Pages(unittest.TestCase):
-    def test_plain_page_and_picture_pass(self):
-        self.assertIsNone(check(mail(("a.html", b"<html><body><p>Hello</p><a href='https://example.com/'>x</a></body></html>"))))
-        self.assertIsNone(check(mail(("a.svg", b"<svg xmlns='http://www.w3.org/2000/svg'><circle r='5'/></svg>"))))
-
-    def test_script_refused(self):
-        self.assertIsNotNone(check(mail(("a.html", b"<html><SCRIPT>x()</SCRIPT></html>"))))
-
-    def test_svg_onload_refused(self):
-        self.assertIsNotNone(check(mail(("a.svg", b"<svg/onload=alert(1)>"))))
-
-    def test_hidden_javascript_link_refused(self):
-        self.assertIsNotNone(check(mail(("a.svg", b"<svg><a href='&#106;ava\tscript:x()'>a</a></svg>"))))
-
-    def test_form_refused(self):
-        self.assertIsNotNone(check(mail(("login.htm", b"<form action='https://evil.example/'><input type=password></form>"))))
-
-    def test_redirect_refused(self):
-        self.assertIsNotNone(check(mail(("a.html", b"<meta http-equiv='refresh' content='0;url=https://evil.example/'>"))))
-
-    def test_svgz_looked_into(self):
-        self.assertIsNotNone(check(mail(("a.svgz", gzip.compress(b"<svg><script>x()</script></svg>")))))
-
-    def test_utf16_page_looked_into(self):
-        self.assertIsNotNone(check(mail(("a.html", "<script>x()</script>".encode("utf-16")))))
-
-    def test_page_in_zip_refused(self):
-        self.assertEqual(check(mail(("a.zip", zipped(("a.html", b"<script>x()</script>"))))),
-                         "zip の中の 動く部分か入力の欄がある Web のページか svg")
+    def test_zip_of_allowed_kinds_passes(self):
+        self.assertIsNone(check(mail(("a.zip", zipped(("a.pdf", PDF), ("dir/", b""), ("b.docx", office()))))))
 
     def test_html_body_is_not_an_attachment(self):
         m = mail()
-        m.add_alternative("<html><body><form></form></body></html>", subtype="html")
+        m.add_alternative("<html><body><script>x()</script></body></html>", subtype="html")
         self.assertIsNone(check(m))
 
-    def test_page_without_name_but_attached(self):
+    def test_inline_picture_without_name_passes(self):
         m = mail()
-        m.add_attachment("<script>x()</script>", subtype="html")
-        self.assertIsNotNone(check(m))
+        m.add_attachment(PNG, maintype="image", subtype="png", disposition="inline")
+        del m.get_payload()[-1]["Content-Disposition"]
+        self.assertIsNone(check(m))
+
+
+class Refused(unittest.TestCase):
+    def test_other_kinds_refused(self):
+        for n in ("a.exe", "a.html", "a.svg", "a.doc", "a.xlsm", "a.rar", "a.tar", "a.ics", "a", "a.pdf.exe"):
+            self.assertEqual(check(mail((n, b"x"))), M.NOT_ALLOWED, n)
+
+    def test_trailing_dot_and_space(self):
+        self.assertEqual(check(mail(("a.html. ", b"x"))), M.NOT_ALLOWED)
+
+    def test_name_and_first_bytes_must_agree(self):
+        self.assertEqual(check(mail(("a.pdf", b"MZ\x90\x00"))), "名前と中身が合わない")
+        self.assertEqual(check(mail(("a.docx", b"x" + office()))), "名前と中身が合わない")
+
+    def test_text_must_be_text(self):
+        self.assertEqual(check(mail(("a.txt", b"MZ\x00\x00"))), "中身が文字でない")
+
+    def test_attached_page_without_name_refused(self):
+        m = mail()
+        m.add_attachment("<p>x</p>", subtype="html")
+        self.assertEqual(check(m), M.NOT_ALLOWED)
+
+    def test_unnamed_program_refused(self):
+        m = mail()
+        m.add_attachment(b"MZ", maintype="application", subtype="octet-stream", disposition="inline")
+        self.assertEqual(check(m), M.NOT_ALLOWED)
+
+
+class Office(unittest.TestCase):
+    def test_macro_refused(self):
+        self.assertEqual(check(mail(("a.docx", office(("word/vbaProject.bin", b"x"))))), "マクロ入りの Office")
+
+    def test_activex_refused(self):
+        self.assertEqual(check(mail(("a.docx", office(("word/activeX/activeX1.bin", b"x"))))), "マクロ入りの Office")
+
+    def test_outside_parts_refused(self):
+        for kind in (b"attachedTemplate", b"oleObject", b"frame", b"subDocument"):
+            rels = EXT % kind
+            for r in (rels, rels.replace(b'"', b"'"), rels.replace(b"<Relationship ", b"<Relationship\n")):
+                self.assertEqual(check(mail(("a.docx", office(("word/_rels/settings.xml.rels", r))))),
+                                 "外から読み込む Office", r)
+
+    def test_embedded_object_refused(self):
+        self.assertEqual(check(mail(("a.docx", office(("word/embeddings/oleObject1.bin", b"x"))))), M.NOT_ALLOWED)
+
+    def test_embedded_workbook_passes(self):
+        self.assertIsNone(check(mail(("a.pptx", office(("ppt/embeddings/Book1.xlsx", office()))))))
+
+    def test_many_relationship_tags_are_quick(self):
+        rels = b"<Relationship " * 800000  # 11 MB
+        start = time.monotonic()
+        self.assertIsNone(check(mail(("a.docx", office(("word/_rels/a.rels", rels))))))
+        self.assertLess(time.monotonic() - start, 5)
 
 
 class Zips(unittest.TestCase):
-    def test_zip_of_documents_passes(self):
-        self.assertIsNone(check(mail(("a.zip", zipped(("a.pdf", b"x"), ("b.txt", b"y"))))))
+    def test_other_kind_in_zip_refused(self):
+        self.assertEqual(check(mail(("a.zip", zipped(("dir/setup.exe", b"MZ"))))), M.NOT_ALLOWED)
 
-    def test_program_in_zip_refused(self):
-        self.assertEqual(check(mail(("a.zip", zipped(("dir/setup.exe", b"MZ"))))), "zip の中の .exe")
-
-    def test_zip_in_zip_refused(self):
-        inner = zipped(("x.lnk", b"x"))
-        self.assertEqual(check(mail(("a.zip", zipped(("b.zip", inner))))), "zip の中の .lnk")
+    def test_wrong_first_bytes_in_zip_refused(self):
+        self.assertEqual(check(mail(("a.zip", zipped(("a.pdf", b"MZ"))))), "名前と中身が合わない")
 
     def test_password_zip_refused(self):
-        self.assertEqual(check(mail(("a.zip", zipped(("a.pdf", b"x"), encrypted=True)))), "パスワード付きの zip")
+        self.assertEqual(check(mail(("a.zip", zipped(("a.pdf", PDF), encrypted=True)))), "パスワード付きの zip")
 
     def test_broken_zip_refused(self):
         self.assertEqual(check(mail(("a.zip", b"PK\x03\x04broken"))), "読めない zip")
+
+    def test_data_before_or_after_refused(self):
+        z = zipped(("a.pdf", PDF))
+        self.assertEqual(check(mail(("a.zip", zipped(("a.txt", b"x")) + z))), "読めない zip")
+        self.assertEqual(check(mail(("a.zip", z + b"x"))), "読めない zip")
 
     def test_too_deep_refused(self):
         z = zipped(("a.txt", b"x"))
         for _ in range(3):
             z = zipped(("n.zip", z))
         self.assertEqual(check(mail(("a.zip", z))), "zip の中の zip が深すぎる")
+
+    def test_too_many_files_refused(self):
+        many = zipped(*((f"{i}.txt", b"") for i in range(1001)))
+        self.assertEqual(check(mail(("a.zip", many))), "中のファイルが多すぎる zip")
+
+
+class TwoReadings(unittest.TestCase):
+    """A mail that can be read in two ways is refused."""
+
+    def test_two_encodings(self):
+        part = (b'Content-Type: application/pdf; name="a.pdf"\r\nContent-Disposition: attachment; filename="a.pdf"\r\n'
+                b"Content-Transfer-Encoding: 7bit\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0=")
+        self.assertEqual(M.refused_attachment(raw_mail(part)), "読み方が 2 通りある")
+
+    def test_names_differ(self):
+        part = (b'Content-Type: text/plain; name="a.js"\r\nContent-Disposition: attachment; filename="a.txt"\r\n\r\nx')
+        self.assertEqual(M.refused_attachment(raw_mail(part)), "読み方が 2 通りある")
+
+    def test_encoded_attached_mail(self):
+        part = b"Content-Type: message/rfc822\r\nContent-Transfer-Encoding: base64\r\n\r\nRnJvbTogYUBiCgp4"
+        self.assertEqual(M.refused_attachment(raw_mail(part)), "読み方が 2 通りある")
+
+    def test_attached_mail_is_looked_into(self):
+        outer = mail()
+        outer.add_attachment(mail(("run.exe", b"MZ")))
+        self.assertEqual(check(outer), M.NOT_ALLOWED)
 
 
 class Server(unittest.TestCase):
@@ -244,7 +242,7 @@ class Server(unittest.TestCase):
         self.assertEqual(self.post(mail(("a.exe", b"MZ"))), (422, "rejected"))
 
     def test_good_mail_goes_on(self):
-        self.assertEqual(self.post(mail(("a.pdf", b"x"))), (503, None))
+        self.assertEqual(self.post(mail(("a.pdf", PDF))), (503, None))
 
 
 if __name__ == "__main__":
