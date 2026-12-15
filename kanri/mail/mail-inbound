@@ -12,8 +12,8 @@ The outcome goes back in the response header X-Mail-Inbound; the Worker looks at
   (none)             everything else: wrong token, Dovecot down, a temporary refusal, and so on.
                      The Worker fails, and the sending server tries again later
 Attachments that run programs are refused (rejected), so the sender is told: programs and scripts,
-disk images, Office files with macros, and zip files that hold one of these, have a password, or
-cannot be read. Only the file names are looked at; the mail is not scanned for known viruses.
+disk images, Office files with macros, rar and 7z, and zip files that hold one of these, have a
+password, or cannot be read. Only the file names are looked at; the mail is not scanned for known viruses.
 Only the standard library is used.
 """
 import email
@@ -48,6 +48,7 @@ def address(value):
 # file name endings that run a program or carry one
 REFUSED = (".exe", ".scr", ".js", ".vbs", ".bat", ".cmd", ".ps1", ".msi", ".lnk", ".hta", ".jar",
            ".iso", ".img",
+           ".rar", ".7z",  # archives that cannot be looked into with the standard library
            ".docm", ".xlsm", ".pptm", ".dotm", ".xlam")
 
 

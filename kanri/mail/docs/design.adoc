@@ -32,7 +32,8 @@ Postfix、Dovecot、OpenDKIM、certbot は、どれも Debian から入り、セ
   DMARC の決まりで断る物を、そこで断ります。通った物を、Worker(`worker.js`)が、Web のサイトと同じ 443 の道で、
   deb2 の受け口(`mail-inbound`)に渡します。受け口は、Dovecot に LMTP で渡します。
 * *プログラムが動く添付は、受け口で断ります*(2026-12-15 に本人が決めた)。プログラムと台本(`.exe` `.scr` `.js`
-  `.vbs` `.bat` `.cmd` `.ps1` `.msi` `.lnk` `.hta` `.jar`)、ディスクの像(`.iso` `.img`)、マクロ入りの Office
+  `.vbs` `.bat` `.cmd` `.ps1` `.msi` `.lnk` `.hta` `.jar`)、ディスクの像(`.iso` `.img`)、中を見られない
+  圧縮(`.rar` `.7z`)、マクロ入りの Office
   (`.docm` `.xlsm` `.pptm` `.dotm` `.xlam`)と、それを中に持つ zip、パスワード付きの zip、読めない zip です。見るのは
   ファイルの名前だけです。ウイルスの見本と比べる検査(ClamAV など)は、知られた物しか見つけず、見本の毎日の更新と、
   常に動く物が 1 つ増えるので、入れません。断ると、Worker が送り主に断りを返します。

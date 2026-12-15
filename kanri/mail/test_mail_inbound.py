@@ -86,6 +86,11 @@ class Names(unittest.TestCase):
     def test_macro_office_refused(self):
         self.assertEqual(check(mail(("集計.xlsm", b"x"))), ".xlsm")
 
+    def test_rar_and_7z_refused(self):
+        self.assertEqual(check(mail(("a.rar", b"Rar!"))), ".rar")
+        self.assertEqual(check(mail(("a.7z", b"7z"))), ".7z")
+        self.assertEqual(check(mail(("a.zip", zipped(("b.RAR", b"x"))))), "zip の中の .rar")
+
     def test_disk_image_refused(self):
         self.assertEqual(check(mail(("doc.iso", b"x"))), ".iso")
 
