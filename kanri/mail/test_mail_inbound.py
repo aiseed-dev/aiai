@@ -159,6 +159,20 @@ class Office(unittest.TestCase):
     def test_embedded_object_refused(self):
         self.assertEqual(check(mail(("a.docx", office(("word/embeddings/oleObject1.bin", b"x"))))), M.NOT_ALLOWED)
 
+    def test_only_hyperlinks_may_point_outside(self):
+        for kind in (b"image", b"externalLinkPath", b"anythingNew"):
+            self.assertEqual(check(mail(("a.docx", office(("word/_rels/document.xml.rels", EXT % kind))))),
+                             "外から読み込む Office", kind)
+        self.assertEqual(check(mail(("a.docx", office(("word/_rels/document.xml.rels",
+                                                         EXT.replace(b'"External"', b'"&#69;xternal"') % b"hyperlink"))))),
+                         "外から読み込む Office")
+
+    def test_rels_must_be_plain_utf8(self):
+        rels = (EXT % b"attachedTemplate").decode()
+        for data in (rels.encode("utf-16"), rels.encode("utf-16-le"), b"<Relationships>\xff</Relationships>"):
+            self.assertEqual(check(mail(("a.docx", office(("word/_rels/settings.xml.rels", data))))),
+                             "外から読み込む Office")
+
     def test_embedded_workbook_passes(self):
         self.assertIsNone(check(mail(("a.pptx", office(("ppt/embeddings/Book1.xlsx", office()))))))
 
@@ -181,6 +195,14 @@ class Zips(unittest.TestCase):
 
     def test_broken_zip_refused(self):
         self.assertEqual(check(mail(("a.zip", b"PK\x03\x04broken"))), "読めない zip")
+
+    def test_broken_packed_data_refused(self):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("a.txt", b"hello " * 100)
+        data = bytearray(b.getvalue())
+        data[35] = 0xFF  # the first byte of a.txt's packed data: a block type that does not exist
+        self.assertEqual(check(mail(("a.zip", bytes(data)))), "読めない zip")
 
     def test_data_before_or_after_refused(self):
         z = zipped(("a.pdf", PDF))
@@ -219,6 +241,29 @@ class TwoReadings(unittest.TestCase):
         outer.add_attachment(mail(("run.exe", b"MZ")))
         self.assertEqual(check(outer), M.NOT_ALLOWED)
 
+    def test_same_parameter_twice(self):
+        for cd in (b"attachment; filename=\"a.txt\"; filename*=utf-8''a.bat",
+                   b'attachment; filename="a.txt"; filename="a.bat"'):
+            part = b"Content-Type: application/octet-stream\r\nContent-Disposition: " + cd + b"\r\n\r\nx"
+            self.assertEqual(M.refused_attachment(raw_mail(part)), "読み方が 2 通りある", cd)
+        part = b"Content-Type: text/plain\r\nContent-Disposition: attachment; filename*0=\"a\"; filename*1=\".txt\"\r\n\r\nx"
+        self.assertIsNone(M.refused_attachment(raw_mail(part)))  # one name written in two pieces
+
+    def test_two_boundaries(self):
+        raw = (b'From: a@example.com\r\nContent-Type: multipart/mixed; boundary="AA"; boundary="BB"\r\n\r\n'
+               b"--AA\r\nContent-Type: text/plain\r\n\r\nhello\r\n--AA--\r\n")
+        self.assertEqual(M.refused_attachment(raw), "読み方が 2 通りある")
+
+    def test_headers_read_in_another_way(self):
+        tail = b'Content-Type: multipart/mixed; boundary="B"\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\nx\r\n--B--\r\n'
+        for head in (b"From: a@example.com\r\nContent-Type : text/plain\r\n",   # a space before the colon
+                     b"From: a@example.com\r\nX-A: b\r\r\n",                    # a CR alone
+                     b"From: a@example.com\r\nX-A: b\n\x0c"):                     # a form feed
+            self.assertEqual(M.refused_attachment(head + tail), "読み方が 2 通りある", head)
+        for c in (b"\x0b", b"\x0c", b"\x1c"):  # Python ends a line at these, mail programs do not
+            raw = b"From: a@example.com\r\nContent-Type: text/plain\r\n\r\nhello" + c + b"--B\r\n"
+            self.assertEqual(M.refused_attachment(raw), "読み方が 2 通りある", c)
+
 
 def html_mail(body, sender="a@example.com"):
     m = EmailMessage()
@@ -254,6 +299,28 @@ class Suspicious(unittest.TestCase):
                   '<a href="https://evil.example.com/">bank.example.jp',  # never closed
                   '<a href="https://evil.example.com/">&#x62;ank.example.jp</a>'):
             self.assertEqual(odd(html_mail(f"<p>{a}</p>")), "link", a)
+        for a in ('<a href="https://evil.example/">https://bank.example/ を開く</a>',
+                  '<a href="https://evil.example/">▶ bank.example</a>',
+                  '<a href="https://evil.example\\@bank.example/">bank.example</a>',
+                  '<a href="https://evil.example/">ｂａｎｋ．ｅｘａｍｐｌｅ．ｊｐ</a>'):
+            self.assertEqual(odd(html_mail(f"<p>{a}</p>")), "link", a)
+
+    def test_file_names_are_not_addresses(self):
+        for a in ('<a href="https://files.example.jp/x">請求書.pdf</a>', '<a href="https://files.example.jp/x">a.xlsx</a>'):
+            self.assertIsNone(odd(html_mail(f"<p>{a}</p>")), a)
+
+    def test_unknown_character_set(self):
+        for cs in (b"x-sjis", b"unknown-8bit", b"iso-8859-8-i"):
+            raw = (b"From: a@example.com\r\nContent-Type: text/html; charset=" + cs + b"\r\n\r\n"
+                   b'<a href="https://evil.example/">bank.example.jp</a>')
+            self.assertEqual(M.suspicious(raw), "link", cs)
+
+    def test_unreadable_mail_goes_to_suspicious(self):
+        real, M.why_suspicious = M.why_suspicious, lambda raw: 1 / 0
+        try:
+            self.assertEqual(odd(mail()), "odd")
+        finally:
+            M.why_suspicious = real
 
     def test_display_name_holds_another_address(self):
         def sent_by(value):
@@ -263,6 +330,7 @@ class Suspicious(unittest.TestCase):
                   "support@bank.example.jp <evil@example.com>",  # unquoted: cannot be read plainly
                   "a@example.jp, b@example.com", ""):
             self.assertEqual(sent_by(v), "from", v)
+        self.assertEqual(sent_by('"support＠bank.example.jp" <evil@example.com>'), "from")  # full-width ＠, raw UTF-8
         for v in ('"Bank support@bank.example.jp" <support@bank.example.jp>', "=?utf-8?b?6YqA6KGM?= <s@bank.example.jp>",
                   "s@bank.example.jp", "<s@bank.example.jp>"):
             self.assertIsNone(sent_by(v), v)
@@ -279,6 +347,20 @@ class Suspicious(unittest.TestCase):
                      b"<< /Length 30 /Filter /FlateDecode >>\nstream\n" + zlib.compress(b"<< /S /JavaScript >>")
                      + b"\nendstream"):
             self.assertEqual(odd(mail(("a.pdf", b"%PDF-1.7\n" + body))), "pdf", body[:30])
+        self.assertEqual(odd(mail(("a.pdf", b"%PDF-1.7\nstream\r" + zlib.compress(b"/JS (x)") + b"endstream"))), "pdf")
+        self.assertEqual(odd(mail(("a.zip", zipped(("in.pdf", b"%PDF-1.7\n<< /S /Launch >>"))))), "pdf")
+
+    def test_pdf_that_cannot_be_seen_into(self):
+        for body in (b"<< /Filter /ASCIIHexDecode >>\nstream\n2F4A53\nendstream", b"<< /Encrypt 5 0 R >>",
+                     b"<< /XFA 7 0 R >>", b"<< /Filter [/FlateDecode /FlateDecode] >>\nstream\nx\nendstream",
+                     b"<< /Filter /FlateDecode >>\nstream\n" + zlib.compress(b"<< /Filter /LZWDecode >>") + b"\nendstream"):
+            self.assertEqual(odd(mail(("a.pdf", b"%PDF-1.7\n" + body))), "unseen", body[:30])
+
+    def test_streams_without_end_are_quick(self):
+        start = time.monotonic()
+        self.assertIsNone(M.pdf_mark(b"%PDF-1.7\n" + b"stream\n" * 200000))
+        self.assertIsNone(M.pdf_mark(b"%PDF-1.7\n" + b"stream\n" * 50000 + b"endstream"))  # one end for all
+        self.assertLess(time.monotonic() - start, 1)
 
     def test_ordinary_pdf(self):
         body = (b"<< /OpenAction [3 0 R /XYZ 0 792 0] /JSans 1 >>\n<< /Filter /FlateDecode >>\nstream\n"
