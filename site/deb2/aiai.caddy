@@ -14,13 +14,6 @@ aiai.aiseed.dev {
 		uri strip_prefix /kaiseki
 		reverse_proxy 127.0.0.1:8422
 	}
-	# the make tab takes materials of 2 MB at most
-	handle /tameshi/* {
-		request_body {
-			max_size 3MB
-		}
-		reverse_proxy 127.0.0.1:8020
-	}
 	handle {
 		reverse_proxy 127.0.0.1:8020
 	}

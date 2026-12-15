@@ -1,15 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Serves the aiai site: the pages built into public/ by make_site.py (the
 top page, the skills, the thinking) at /, each skill's ZIP at
-/skills/<name>.zip, the site search's AI at /api/sagasu (AIAI_SAGASU=1),
-trying aiai with Gemini after signing in at /tameshi (AIAI_TAMESHI=1,
-tameshi/server.py) and the Flet app (app/main.py) at /app/.
+/skills/<name>.zip, the site search's AI at /api/sagasu (AIAI_SAGASU=1)
+and the Flet app (app/main.py) at /app/.
 
     python site/make_assets.py
     python site/make_site.py
     python site/server.py [--host 127.0.0.1] [--port 8020]
 """
-import importlib.util
 import io
 import json
 import re
@@ -88,7 +86,7 @@ class Sagasu:
                 return self.cache[q]
             if not self.allowed():
                 return []
-        pages = "\n".join(f"{i}\t{e['t']}\t{e['h']}\t{e['x']}\t{e.get('k', '')}" for i, e in enumerate(index))
+        pages = "\n".join(f"{i}\t{e['t']}\t{e['h']}\t{e['x']}" for i, e in enumerate(index))
         prompt = (
             "aiai のサイトの中を探す人が、次の言葉で探しました。下の目録(番号、題、見出し、中身の始め)から、"
             "その人が読みたいページを、合う順に 5 つまで選んでください。言葉が同じでなくても、探している"
@@ -97,8 +95,8 @@ class Sagasu:
             f"探した言葉: {q}\n\n目録:\n{pages}"
         )
         try:
-            text, _ = gemini.generate([{"role": "user", "text": prompt}], schema=self.HITS, max_tokens=2048,
-                                      temperature=0, timeout=30, waits=())
+            text = gemini.generate([{"role": "user", "text": prompt}], schema=self.HITS, max_tokens=2048,
+                                   temperature=0, timeout=30, waits=())
             m = re.search(r"\{.*\}", text, re.S)
             hits = [i for i in json.loads(m[0]).get("hits", []) if isinstance(i, int) and 0 <= i < len(index)][:5] if m else []
         except (gemini.GeminiError, ValueError, KeyError):
@@ -110,19 +108,6 @@ class Sagasu:
         return hits
 
 
-def load_tameshi():
-    """tameshi/server.py's app, at /tameshi, with its addresses from AIAI_SITE: trying
-    aiai with Gemini after signing in. Its secrets (GOOGLE_API_KEY, TAMESHI_TEST_*)
-    come from the environment, as tameshi/server.py says."""
-    spec = importlib.util.spec_from_file_location("tameshi_server", os.path.join(ROOT, "tameshi", "server.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    site = os.environ.get("AIAI_SITE", "http://127.0.0.1:8020").rstrip("/")
-    db = os.environ.get("AIAI_TAMESHI_DB") or os.path.join(os.path.expanduser("~"), "aiai-server", "tameshi", "tameshi.db")
-    os.makedirs(os.path.dirname(db), exist_ok=True)
-    return mod.create_app(dict(os.environ) | {"BASE_URL": site + "/tameshi", "RETURN_URLS": site + "/app/tameshi", "DB": db})
-
-
 # What every answer says to the browser for safety. No Content-Security-Policy: Flet's page cannot carry one.
 SECURITY_HEADERS = [(b"strict-transport-security", b"max-age=31536000"),
                     (b"x-content-type-options", b"nosniff"),
@@ -132,7 +117,7 @@ SECURITY_HEADERS = [(b"strict-transport-security", b"max-age=31536000"),
 
 
 class SecurityHeaders:
-    """ASGI middleware: puts SECURITY_HEADERS on every HTTP answer, whichever app (the pages, the app, tameshi)
+    """ASGI middleware: puts SECURITY_HEADERS on every HTTP answer, whichever app (the pages, the app)
     gives it; a header an answer has already is replaced, not repeated."""
 
     def __init__(self, app):
@@ -170,7 +155,7 @@ def brand_index(assets):
         f.write(text)
 
 
-def create_app(tameshi=None):
+def create_app():
     import flet as ft
 
     sys.path.insert(0, os.path.join(HERE, "app"))
@@ -197,8 +182,6 @@ def create_app(tameshi=None):
     def search(body: dict = Body(default={})):  # a plain def: FastAPI runs it in a thread
         return {"hits": sagasu.pick(body.get("q", ""))}
 
-    if tameshi is not None:
-        app.mount("/tameshi", tameshi)
     assets = os.path.join(HERE, "app", "assets")
     brand_index(assets)
     app.mount("/app", ft.run(screen, export_asgi_app=True, assets_dir=assets))
@@ -225,5 +208,4 @@ if __name__ == "__main__":
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8020)
     a = ap.parse_args()
-    tameshi = load_tameshi() if os.environ.get("AIAI_TAMESHI") == "1" else None
-    uvicorn.run(create_app(tameshi), host=a.host, port=a.port, server_header=False)  # no "server: uvicorn"
+    uvicorn.run(create_app(), host=a.host, port=a.port, server_header=False)  # no "server: uvicorn"

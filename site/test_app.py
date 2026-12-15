@@ -48,19 +48,8 @@ class SecurityHeadersTest(unittest.TestCase):
         server = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(server)
         os.makedirs(os.path.join(HERE, "public"), exist_ok=True)  # the folder the pages are served from (made by make_site.py)
-        inner = FastAPI()
-
-        @inner.get("/api/info")
-        def info():
-            return {"ok": True}
-
-        @inner.get("/api/file")
-        def file():  # an answer that has a header of ours already is not given it twice
-            from fastapi.responses import Response
-            return Response(b"x", headers={"X-Content-Type-Options": "nosniff"})
-
-        c = TestClient(server.create_app(tameshi=inner), follow_redirects=False)
-        for path in ("/katsuyou.html", "/app/", "/tameshi/api/info", "/tameshi/api/file", "/no-such-page"):
+        c = TestClient(server.create_app(), follow_redirects=False)
+        for path in ("/katsuyou.html", "/app/", "/no-such-page"):
             r = c.get(path)
             self.assertEqual(r.headers["strict-transport-security"], "max-age=31536000", path)
             self.assertEqual(r.headers["x-content-type-options"], "nosniff", path)
@@ -68,10 +57,19 @@ class SecurityHeadersTest(unittest.TestCase):
             self.assertEqual(r.headers["x-frame-options"], "SAMEORIGIN", path)
             self.assertEqual(r.headers["permissions-policy"], "camera=(), microphone=(), geolocation=()", path)
             self.assertNotIn("includesubdomains", r.headers["strict-transport-security"].lower())
-        self.assertEqual(c.get("/tameshi/api/file").headers.get_list("x-content-type-options"), ["nosniff"])
-        self.assertEqual(c.get("/tameshi/api/info").json(), {"ok": True})  # the apps still answer as before
         self.assertEqual(c.get("/katsuyou.html").status_code, 301)
         self.assertEqual(c.get("/app/").status_code, 200)
+
+        inner = FastAPI()
+
+        @inner.get("/api/file")
+        def file():  # an answer that has a header of ours already is not given it twice
+            from fastapi.responses import Response
+            return Response(b"x", headers={"X-Content-Type-Options": "nosniff"})
+
+        r = TestClient(server.SecurityHeaders(inner)).get("/api/file")
+        self.assertEqual(r.headers.get_list("x-content-type-options"), ["nosniff"])
+        self.assertEqual(r.content, b"x")  # the answer itself is as before
 
 
 class MainTextTest(unittest.TestCase):
@@ -84,11 +82,10 @@ class MainTextTest(unittest.TestCase):
         self.assertIn("コピーしました。ふだん使っている AI に貼ってください", main)
         self.assertIn("スキルが使えないときは、「スキルをコピー」でチャットに貼ります。", main)
         self.assertNotIn("写す", main)
-        for view in ("tameshi_view.py", "kiroku_view.py", "server_view.py"):  # other things are copied with a button called コピー
+        for view in ("kiroku_view.py", "server_view.py"):  # other things are copied with a button called コピー
             with open(os.path.join(HERE, "app", view), encoding="utf-8") as f:
                 text = f.read()
-            if view != "tameshi_view.py":  # the 作る tab has nothing to copy since the news left it
-                self.assertIn('OutlinedButton("コピー"', text, view)
+            self.assertIn('OutlinedButton("コピー"', text, view)
             self.assertNotIn('"写す"', text, view)
             self.assertNotIn("写しました", text, view)
         self.assertIn('("1", "手引きを選ぶ")', main)

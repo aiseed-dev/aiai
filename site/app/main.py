@@ -13,7 +13,6 @@ import flet as ft
 from kiroku_view import LOCAL, KirokuView
 from server_view import ServerView
 from kaiseki_view import KaisekiView
-from tameshi_view import TameshiView
 from manual_view import manual_controls
 from glyphs import preload
 
@@ -68,7 +67,6 @@ async def main(page: ft.Page):
     page.theme = ft.Theme(color_scheme_seed=ft.Colors.TEAL)
     skills = load_skills(os.path.join(ASSETS, "skills"))
     clipboard = ft.Clipboard()
-    prefs = ft.SharedPreferences()
     body = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=12)
     frame = ft.Container(body, padding=16)  # its width is set by fit(): no expand, which would fill the row
     # on a PC the content is at most MAX_WIDTH wide, in the middle, the head's frame with it; the width follows the window
@@ -164,12 +162,6 @@ async def main(page: ft.Page):
         text = re.sub(r"(?m)^\{\{fig:[\w-]+\}\}\n?", "", read(os.path.join(ASSETS, "kangaekata.md")))
         show([heading("考え方"), markdown(text)])
 
-    # The 作る tab: the steps of the flow that Gemini does. The address /tameshi/<place> opens it
-    tameshi = TameshiView(page, prefs, show, body)
-
-    async def show_tameshi():
-        await tameshi.render()
-
     manual_drawn = []
 
     async def show_manual():
@@ -197,38 +189,24 @@ async def main(page: ft.Page):
 
     # The records tab reads this PC, so it and the tabs of the server and the reading record are there only
     # when the app runs on the person's own PC
-    tabs = [show_list, show_tameshi, show_manual] + ([show_kiroku, show_server, show_kaiseki] if LOCAL else []) + [show_kangaekata]
+    tabs = [show_list, show_manual] + ([show_kiroku, show_server, show_kaiseki] if LOCAL else []) + [show_kangaekata]
 
     async def change(e):
         result = tabs[e.control.selected_index]()
         if result is not None:
             await result
 
-    async def open_tameshi():
-        page.navigation_bar.selected_index = tabs.index(show_tameshi)
-        await show_tameshi()
-
-    async def route_change(e):
-        # /tameshi/<place>, also coming back from sign-in with the code in the address
-        if await tameshi.take_route(e.route):
-            await open_tameshi()
-
     page.navigation_bar = ft.NavigationBar(
         destinations=[ft.NavigationBarDestination(icon=ft.Icons.MENU_BOOK, label="手引き"),
-                      ft.NavigationBarDestination(icon=ft.Icons.AUTO_AWESOME, label="作る"),
                       ft.NavigationBarDestination(icon=ft.Icons.HELP_OUTLINE, label="使い方")]
         + ([ft.NavigationBarDestination(icon=ft.Icons.HISTORY, label="記録"),
             ft.NavigationBarDestination(icon=ft.Icons.SHIELD_OUTLINED, label="サーバー"),
             ft.NavigationBarDestination(icon=ft.Icons.INSIGHTS, label="解析")] if LOCAL else [])
         + [ft.NavigationBarDestination(icon=ft.Icons.LIGHTBULB_OUTLINE, label="考え方")],
         on_change=change)
-    page.on_route_change = route_change
     page.add(ft.SafeArea(column, expand=True))
     fit()
-    if await tameshi.take_route(page.route):
-        await open_tameshi()
-    else:
-        show_list()
+    show_list()
 
 
 if __name__ == "__main__":

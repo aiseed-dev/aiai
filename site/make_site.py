@@ -12,7 +12,6 @@ paragraphs, lists, tables, code, bold, links and bare URLs. Links to files in
 the repository are shown as plain text, since the site does not carry them.
 """
 import html
-import importlib.util
 import json
 import os
 import re
@@ -27,8 +26,6 @@ OUT = os.path.join(HERE, "public")
 # The order of the guides, and the label each guide's page shows; others come last
 STEPS = [("AI の活用法", ["rireki", "website", "moushikomi", "genba", "kaiseki", "kanri"]),
          ("手引き", ["tenshoku", "kigyou", "gakusei", "keikaku"])]
-# The fixes Gemini makes by itself on the server (tools/kaiseki_jidou.py), when AIAI_JIDOU names their folder
-JIDOU = os.environ.get("AIAI_JIDOU", "")
 
 
 # ---- reading Markdown -------------------------------------------------------------------
@@ -424,8 +421,8 @@ def current_menu(path):
     return ""
 
 
-# The "あわせて読む" frame (kaiseki/sekkei.adoc, chapter 10): three of the site's guides and introductions, chosen from
-# the record by tools/kaiseki_jidou.py (waku.json). main() fills WAKU with what the cards show.
+# The "あわせて読む" frame (kaiseki/sekkei.adoc, chapter 10): three of the site's guides and introductions, in the
+# order of the manual's tables. main() fills WAKU with what the cards show.
 FRAME_PREFIXES = ("/skills/", "/shoukai/", "/kiji/")
 FRAME_PAGES = ("/tsukaikata.html", "/kangaekata.html")
 WAKU = {"cards": {}, "guides": [], "intros": []}  # cards: {url: (kind, title, description)}
@@ -444,12 +441,9 @@ def first_sentence(text, limit=60):
 
 
 def waku_urls(url):
-    """The three pages of this page's frame: those the record chose, else the first in the order of the manual's tables
-    (the first guide, the first introduction, the next guide), never this page itself."""
+    """The three pages of this page's frame, the first in the order of the manual's tables (the first guide,
+    the first introduction, the next guide), never this page itself."""
     cards = WAKU["cards"]
-    chosen = [u for u in jidou("waku.json", {}).get(url, []) if u in cards and u != url][:3]
-    if chosen:
-        return chosen
     guides, intros = ([u for u in WAKU[k] if u in cards and u != url] for k in ("guides", "intros"))
     return [u for u in (guides[:1] + intros[:1] + guides[1:2]) if u]
 
@@ -464,7 +458,7 @@ def waku_html(url):
         + (f'<span class="waku-desc">{html.escape(WAKU["cards"][u][2])}</span>' if WAKU["cards"][u][2] else "") + "</a></li>"
         for u in urls)
     return (f'<aside class="waku" aria-labelledby="waku-head"><h2 id="waku-head" class="waku-head">あわせて読む</h2>'
-            f'<ul class="waku-cards">{cards}</ul><p class="waku-note"><a href="/kaiseki/">読まれ方の記録から選んでいます</a></p></aside>')
+            f'<ul class="waku-cards">{cards}</ul></aside>')
 
 
 def write(path, text):
@@ -663,7 +657,6 @@ def doc_page(url, title, description, body):
 <p class="lead">{inline(description)}</p>
 {toc}
 <div class="prose">{markdown(body, sources=True)}</div>
-{annai_html(url)}
 </article>""", description)
 
 
@@ -687,7 +680,6 @@ def skill_page(name, step, title, description, raw, body):
 </div>
 </details>
 <textarea id="skill-src" hidden>{html.escape(raw)}</textarea>
-{annai_html(f"/skills/{name}.html")}
 </article>
 {COPY_SCRIPT}""", description)
 
@@ -701,29 +693,15 @@ def plain(text, limit=160):
     return text[:limit]
 
 
-def jidou(name, default):
-    """One of the files of the automatic fixes, or default when there are none."""
-    try:
-        with open(os.path.join(JIDOU, name), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return default
-
-
 def load_kiji(folder=os.path.join(ROOT, "kiji")):
-    """[(slug, title, subtitle, body, auto)] of the articles, kiji/*.md and those Gemini
-    wrote by itself (auto), newest name first. An article starts with "# title" and a
-    one-line subtitle."""
-    found = []
-    for where, auto in ((folder, False), (os.path.join(JIDOU, "kiji") if JIDOU else "", True)):
-        if where and os.path.isdir(where):
-            found += [(name, os.path.join(where, name), auto) for name in os.listdir(where) if name.endswith(".md")]
+    """[(slug, title, subtitle, body)] of the articles, kiji/*.md, newest name first. An article
+    starts with "# title" and a one-line subtitle."""
     out = []
-    for name, path, auto in sorted(found, reverse=True):
-        text = read(path)
+    names = sorted((n for n in os.listdir(folder) if n.endswith(".md")), reverse=True) if os.path.isdir(folder) else []
+    for name in names:
+        text = read(os.path.join(folder, name))
         m = re.match(r"# (.+)\n+(.+)\n", text)
-        out.append((name[:-3], m[1].strip(), m[2].strip(), text[m.end():], auto) if m
-                   else (name[:-3], name[:-3], "", text, auto))
+        out.append((name[:-3], m[1].strip(), m[2].strip(), text[m.end():]) if m else (name[:-3], name[:-3], "", text))
     return out
 
 
@@ -741,30 +719,15 @@ def fill_waku(skills, shoukai):
     WAKU["guides"], WAKU["intros"] = listed("ほかの手引き", "skills"), listed("一緒に使う物", "shoukai")
 
 
-def annai_html(url):
-    """The lines Gemini added at the end of this page, pointing to pages readers went on to."""
-    items = [a for a in jidou("annai.json", []) if a.get("from") == url]
-    if not items:
-        return ""
-    lis = "".join(f'<li><a href="{html.escape(a["to"])}">{html.escape(a["text"])}</a></li>' for a in items)
-    return f'<aside class="annai"><p class="annai-head">次に読む</p><ul>{lis}</ul></aside>'
-
-
-AUTO_NOTE = ('<p class="fine">この記事は、読まれ方の記録から、Gemini が自動で書きました'
-             '(<a href="/kaiseki/kiroku.html">直し方の記録</a>)。</p>')
-
-
 def kiji_pages(articles):
     """{path: html} of one page per article and their list at /kiji/."""
     pages, rows = {}, []
-    for slug, title, sub, body, auto in articles:
+    for slug, title, sub, body in articles:
         pages[f"kiji/{slug}.html"] = page(title, f"""<article>
 <p class="kicker"><a href="/kiji/">記事</a></p>
 <h1>{html.escape(title)}</h1>
 <p class="lead">{inline(sub)}</p>
-{AUTO_NOTE if auto else ""}
 <div class="prose">{markdown(body, sources=True)}</div>
-{annai_html(f"/kiji/{slug}.html")}
 </article>""", sub)
         rows.append(f'<li><a href="/kiji/{slug}.html">{html.escape(title)}</a><br><span class="fine">{inline(sub)}</span></li>')
     if rows:
@@ -802,18 +765,10 @@ def search_index(skills, kangaekata, articles=(), pages=(), docs=()):
         out.append({"u": url, "t": title, "h": "", "x": plain(description)})
         out += [{"u": f"{url}#{m[2]}", "t": title, "h": m[1], "x": plain(m[3])}
                 for m in re.finditer(r"^## (.+?) \{#([\w-]+)\}\n(.*?)(?=^## |\Z)", body, re.M | re.S)]
-    # words Gemini tied to a page (tools/kaiseki_jidou.py), so the search finds it by them
-    words = {}
-    for y in jidou("yougo.json", []):
-        words.setdefault(y.get("page", ""), []).append(y.get("word", ""))
-    for slug, title, sub, body, _ in articles:
+    for slug, title, sub, body in articles:
         url = f"/kiji/{slug}.html"
         out.append({"u": url, "t": title, "h": "", "x": plain(sub)})
         out += [{"u": url, "t": title, "h": h, "x": plain(text)} for h, text in sections(body) if h]
-    for e in out:
-        page_url = e["u"].split("#")[0]
-        if page_url in words:
-            e["k"] = " ".join(words.pop(page_url))
     return out
 
 
@@ -826,28 +781,6 @@ SEARCH_PAGE = """<article>
 <div id="sagasu-out" class="prose" aria-live="polite"></div>
 </article>
 <script src="/sagasu.js" defer></script>"""
-
-# /tameshi.html was the page of the 作る tab before the tab was in the app. The address after the # does not
-# reach the server, so this page reads it and sends the person to the same place in the app.
-TAMESHI_MOVED = """<!DOCTYPE html>
-<html lang="ja">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>作る — aiai</title>
-<meta name="robots" content="noindex">
-<meta http-equiv="refresh" content="3; url=/app/tameshi">
-<script>
-  var place = location.hash.slice(1);
-  location.replace("/app/tameshi" + (/^[a-z]+$/.test(place) ? "/" + place : ""));
-</script>
-</head>
-<body>
-<p>アプリの「作る」に移ります。移らないときは、<a href="/app/tameshi">こちら</a>を開いてください。</p>
-</body>
-</html>
-"""
-
 
 NOT_FOUND = """<article>
 <div data-notfound hidden></div>
@@ -873,58 +806,34 @@ KAISEKI_PAGE = """<article>
 </article>"""
 
 
-def _auto_limits():
-    """(search words, guides to read next, articles) a day that tools/kaiseki_jidou.py may make, read from it."""
-    spec = importlib.util.spec_from_file_location("kaiseki_jidou", os.path.join(ROOT, "tools", "kaiseki_jidou.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.MAX_YOUGO, mod.MAX_ANNAI, mod.MAX_KIJI
-
-
-AUTO_RULES = "<ul>{}</ul>".format("".join(f"<li>{x}</li>" for x in (
-    "毎日 0 時 20 分に、前の日の読まれ方のまとめを読みます",
-    "直せるのは、次の 3 つだけです。1 日に、検索の言葉を合うページにつなぐことを {0} まで、次に読むページの案内を足すことを {1} まで、短い記事を書くことを {2} までです".format(*_auto_limits()),
-    "リンクは、このサイトの中だけです",
-    "Gemini の答えは、プログラムが確かめてから使います",
-    "直したことは 1 日ごとに取り消せます。<code>STOP</code> というファイルを置くと、自動の直しが止まります")))
-
-
 def kiroku_page(path=os.path.join(ROOT, "kaiseki", "kiroku.adoc")):
-    """The log of the fixes made from the record, newest first: those the owner's AI
-    made (kaiseki/kiroku.adoc, which kaiseki/naosu.py adds to) and those Gemini made
-    by itself (kiroku.adoc in AIAI_JIDOU): page, what was seen, what was done, and
+    """The log of the fixes the owner's AI made from the record (kaiseki/kiroku.adoc, which
+    kaiseki/naosu.py adds to), newest first: page, what was seen, what was done, and
     whether it worked."""
     entries = []
-    for p in (path, os.path.join(JIDOU, "kiroku.adoc") if JIDOU else ""):
-        if not p or not os.path.exists(p):
-            continue
-        for part in re.split(r"^== ", read(p), flags=re.M)[1:]:
-            lines = part.splitlines()
-            fields, cur = {}, None
-            for line in lines[1:]:
-                if m := re.match(r":(ページ|種類): ?(.*)", line):
-                    fields[m[1]] = m[2].strip()
-                elif m := re.match(r"(見たこと|直したこと|確かめたこと): ?(.*)", line):
-                    cur = m[1]
-                    fields[cur] = m[2].strip()
-                elif cur and line.strip():
-                    fields[cur] = join_lines([fields[cur], line.strip()])
-            entries.append((lines[0].strip(), fields))
+    for part in re.split(r"^== ", read(path), flags=re.M)[1:] if os.path.exists(path) else []:
+        lines = part.splitlines()
+        fields, cur = {}, None
+        for line in lines[1:]:
+            if m := re.match(r":(ページ): ?(.*)", line):
+                fields[m[1]] = m[2].strip()
+            elif m := re.match(r"(見たこと|直したこと|確かめたこと): ?(.*)", line):
+                cur = m[1]
+                fields[cur] = m[2].strip()
+            elif cur and line.strip():
+                fields[cur] = join_lines([fields[cur], line.strip()])
+        entries.append((lines[0].strip(), fields))
     items = []
     for n, (head, f) in sorted(enumerate(entries), key=lambda x: (x[1][0][:10], x[0]), reverse=True):
         where = f.get("ページ", "")
         link = f' <a href="{html.escape(where)}">{html.escape(where)}</a>' if where.startswith("/") else ""
-        who = "Gemini が自動で" if f.get("種類") == "自動" else "AI が直し、人が取り込んだ"
         rows = "".join(f"<dt>{k}</dt><dd>{inline(f[k])}</dd>" for k in ("見たこと", "直したこと", "確かめたこと") if f.get(k))
-        items.append(f'<section class="kiroku-entry"><h2>{inline(head)}</h2><p class="fine">{who}{link}</p><dl>{rows}</dl></section>')
+        items.append(f'<section class="kiroku-entry"><h2>{inline(head)}</h2><p class="fine">AI が直し、人が取り込んだ{link}</p><dl>{rows}</dl></section>')
     return f"""<article>
 <p class="kicker"><a href="/kaiseki/">読まれ方の記録</a></p>
 <h1>直し方の記録</h1>
 <p class="lead">読まれ方の記録を AI に読ませて、ページをどう直したか、直した後にどうなったかです。</p>
 <div class="prose">
-<h2>自動の直しの決まり</h2>
-{AUTO_RULES}
-<h2>記録</h2>
 {"".join(items) or "<p>まだありません。</p>"}</div>
 </article>"""
 
@@ -969,14 +878,12 @@ def main():
 <h1>aiai の考え方</h1>
 {toc}
 <div class="prose">{markdown(kangaekata)}</div>
-{annai_html("/kangaekata.html")}
 </article>""", "AI 時代に、AI を使い込んだ経験をどう活かすか"))
     articles = load_kiji()
     for path, text in kiji_pages(articles).items():
         write(os.path.join(OUT, path), text)
     write(os.path.join(OUT, "sagasu.html"), page("探す", SEARCH_PAGE, "aiai のサイトの中を探す"))
     write(os.path.join(OUT, "404.html"), page("見つかりません", NOT_FOUND))
-    write(os.path.join(OUT, "tameshi.html"), TAMESHI_MOVED)
     # the pages the top page's table of contents leads to (hand-written, as the top page is)
     write(os.path.join(OUT, "eizou.html"), page("写真や映像を読む AI", read(os.path.join(HERE, "eizou.html")),
                                                  "畑のカメラの映像を AI が読み、記録する例"))

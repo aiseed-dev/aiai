@@ -8,7 +8,7 @@ deb2 で `sudo` を打つのは本人です。
 | `environment.yml` | 置かない。`aiai` の Miniforge で環境を作る |
 | `aiai-site.service` | `/etc/systemd/system/`(サイトとアプリ。127.0.0.1:8020) |
 | `aiai-kaiseki.service` | `/etc/systemd/system/`(読まれ方の受け口。127.0.0.1:8422。8420 は analytics.aiseed.dev が使っている) |
-| `aiai-kaiseki-matome`、`aiai-kaiseki-jidou` の `.service` と `.timer` | `/etc/systemd/system/` |
+| `aiai-kaiseki-matome` の `.service` と `.timer` | `/etc/systemd/system/` |
 | `aiai-deploy` | `/usr/local/sbin/aiai-deploy`(GitHub の main を `/home/aiai/aiai` に写す) |
 | `aiai-deploy.service` | `/etc/systemd/system/`(写して、サイトを動かし直す) |
 | `aiai.caddy` | `/etc/caddy/sites/aiai.caddy`(入れる前に `/var/log/caddy/aiai-access.log` を作るなら、持ち主を `caddy` にする) |
@@ -19,7 +19,7 @@ deb2 で `sudo` を打つのは本人です。
 |---|---|
 | コード | `/home/aiai/aiai`(GitHub の main。`aiai-deploy` が写す) |
 | 記録 | `/home/aiai/aiai-server/`(VM の `~/aiai-server/` から `shinsa/` を除いた物) |
-| Gemini の鍵とサインインの鍵 | `/home/aiai/aiai-server/tameshi/secrets.env`(持ち主 aiai、600。VM から写す) |
+| Gemini の鍵(`GOOGLE_API_KEY`。サイトの中の検索の AI と、毎日のまとめの所見が使う) | `/home/aiai/aiai-server/secrets.env`(持ち主 aiai、600) |
 | Python | `/home/aiai/miniforge3/envs/aiai` |
 
 ## 順

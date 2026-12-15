@@ -127,7 +127,7 @@ class BuildTest(unittest.TestCase):
             make_site.main()
             for path in ("index.html", "top.css", "kangaekata.html",
                          "skills/rireki.html", "skills/keikaku.html", "sagasu.html", "sagasu.json", "404.html",
-                         "kaiseki/index.html", "kaiseki.js", "kaiseki-aiai.js", "sagasu.js", "tsukaikata.html", "tameshi.html",
+                         "kaiseki/index.html", "kaiseki.js", "kaiseki-aiai.js", "sagasu.js", "tsukaikata.html",
                          "tsukaikata/manual.pdf", "eizou.html"):
                 self.assertTrue(os.path.exists(os.path.join(out, path)), path)
             with open(os.path.join(out, "kiji", "mamoru.html"), encoding="utf-8") as f:  # where an article's claims come from is small and light
@@ -143,13 +143,12 @@ class BuildTest(unittest.TestCase):
             self.assertFalse(any(e["u"].startswith("/tsukaikata.html") and e["h"] == "知らせが出たとき" for e in found))
             others = [e for e in found if e["u"].startswith("/tsukaikata.html#") and e["h"] == "ほかの手引き"][0]  # a table: its cells are apart
             self.assertTrue(others["x"].startswith("手引き 使うとき Web サイトを作る 自分で"), others["x"])
-            # the log of fixes opens with the rules of the automatic fixes, with the limits read from tools/kaiseki_jidou.py
+            # the log of fixes holds only the fixes people took in: no automatic fixes since 2026-12-15
             with open(os.path.join(out, "kaiseki", "kiroku.html"), encoding="utf-8") as f:
                 kiroku = f.read()
-            for text in ("<h2>自動の直しの決まり</h2>", "毎日 0 時 20 分に", "検索の言葉を合うページにつなぐことを 5 まで", "次に読むページの案内を足すことを 3 まで",
-                         "短い記事を書くことを 1 までです", "リンクは、このサイトの中だけです", "プログラムが確かめてから使います", "<code>STOP</code>", "<h2>記録</h2>"):
-                self.assertIn(text, kiroku)
-            self.assertLess(kiroku.index("自動の直しの決まり"), kiroku.index("<h2>記録</h2>"))
+            self.assertIn("<h1>直し方の記録</h1>", kiroku)
+            for text in ("自動の直し", "Gemini が自動で", "<code>STOP</code>"):
+                self.assertNotIn(text, kiroku)
             # the button of a guide page copies the skill; what is said under it, and after pressing, are in the words of the flow
             with open(os.path.join(out, "skills", "rireki.html"), encoding="utf-8") as f:
                 rireki = f.read()
@@ -170,11 +169,10 @@ class BuildTest(unittest.TestCase):
                 self.assertIn("<h1>", shoukai)
                 self.assertNotIn("^[", shoukai)
             self.assertFalse(os.path.exists(os.path.join(out, "katsuyou.html")))  # server.py sends it to 使い方
-            self.assertFalse(os.path.exists(os.path.join(out, "tameshi.js")))
+            for gone in ("tameshi.js", "tameshi.html"):  # trying aiai with Gemini was taken out on 2026-12-15
+                self.assertFalse(os.path.exists(os.path.join(out, gone)), gone)
             for gone in ("news", os.path.join("skills", "news.html")):  # the news was taken out on 2026-12-07
                 self.assertFalse(os.path.exists(os.path.join(out, gone)), gone)
-            with open(os.path.join(out, "tameshi.html"), encoding="utf-8") as f:  # the old page sends # places to the app
-                self.assertIn('"/app/tameshi" + (', f.read())
             # the page 使い方 is the short form of the manual: the four sections, the figure, the links to the rest
             with open(os.path.join(out, "tsukaikata.html"), encoding="utf-8") as f:
                 usage = f.read()
@@ -187,7 +185,7 @@ class BuildTest(unittest.TestCase):
                 self.assertEqual(flow_of(usage), flow_of(f.read()))
             self.assertNotIn("nagare.svg", usage)
             self.assertNotIn("nagare-foot", usage)
-            self.assertEqual(usage.count('class="nagare-try" href="/app/tameshi/'), 3)  # kaizen, sekkei, tesuto
+            self.assertNotIn("/app/tameshi", usage)
             button = '<button class="nagare-try" type="button" data-copy="skill-src" data-said="skill-said" data-fallback="/skills/rireki.html">スキルをコピー</button>'
             self.assertEqual(usage.count(button), 1)  # the same button, with the guide hidden in the page and the script
             self.assertIn('<textarea id="skill-src" hidden>', usage)
@@ -208,13 +206,15 @@ class BuildTest(unittest.TestCase):
                          "8 テストする", "直す所はあるか", "使い始める"):
                 self.assertIn(text, top)
             self.assertNotIn('nagare-step tsukuru">作る<', top)
-            self.assertEqual(top.count('class="nagare-try" href='), 3)  # the three steps Gemini does; the other ovals are the copy buttons
+            self.assertEqual(top.count('class="nagare-try" href='), 0)  # the ovals are the copy buttons, none leads to the site's Gemini
+            self.assertNotIn("nagare-step gemini", top)
+            self.assertNotIn("このサイトの Gemini", top)
             # the head: the name and the theme and no button; the flow's heading; the one main button under the flow; cards
             for text in ("<h1>", "aiai —", "AI 活用法", "AI とのチャットの履歴には、あなたの困りごとや、何度も頼んでいることが書いてあります。",
                          "AI は設計もコードも書けますが、何を作るかは、指示がないと分かりません。",
                          "ふだんの AI にスキルを読ませると、AI が履歴から意図を読み取ります。",
                          "何をアプリにするかを、AI と一緒に考えてみませんか。", "<h2>ほかのページ</h2>",
-                         "色の付いた段は、Gemini で試せます"):
+                         "段を押すと、説明が開きます。"):
                 self.assertIn(text, top)
             self.assertNotIn("主役は、あなたの AI", top)
             # the flow follows the head at once: no heading or sentence of its own, but a name for readers of the page's parts
@@ -229,19 +229,20 @@ class BuildTest(unittest.TestCase):
             self.assertNotIn('class="button', hero)
             self.assertIn('href="https://seed.aiseed.dev/">seed を開く', seed)
             self.assertEqual(top.count('href="/skills/rireki.html">手引きを読んで、始める'), 1)
-            self.assertLess(rest.index("色の付いた段は、Gemini で試せます"), rest.index("手引きを読んで、始める"))
-            self.assertEqual(top.count('class="card-link"'), 6)
+            self.assertNotIn("Gemini で試", rest)
+            self.assertLess(rest.index("段を押すと、説明が開きます。"), rest.index("手引きを読んで、始める"))
+            self.assertEqual(top.count('class="card-link"'), 5)
             self.assertIn('<a class="card-link" href="/kaiseki/">', top)
-            self.assertIn("<strong>読まれ方の記録で、自分で直す</strong><span>Cookie を置かずに記録し、Gemini が毎日サイトを少しずつ直す</span>", top)
+            self.assertIn("<strong>読まれ方の記録で、自分で直す</strong><span>Cookie を置かずに記録し、AI に読ませてサイトを直す</span>", top)
             self.assertNotIn('href="/news/', top)
-            # step 1 has a button that copies the guide, where the others have "Gemini で試す": the whole SKILL.md is in the page
+            # step 1 has a button that copies the guide: the whole SKILL.md is in the page
             self.assertEqual(top.count(button), 1)
-            # and beside each step, "スキルをコピー"; beside each step Gemini does, it stands left of "Gemini で試す": six buttons that copy the one guide
+            # and beside each step, "スキルをコピー": six buttons that copy the one guide
             self.assertEqual(top.count('class="nagare-try" type="button"'), 6)
-            for n, place in ((3, "kaizen"), (6, "sekkei"), (8, "tesuto")):
-                pair = (f'<div class="nagare-btns">\n          <button class="nagare-try" type="button" data-copy="skill-src" data-said="skill-said-{n}" '
-                        f'data-step="{n}" data-fallback="/skills/rireki.html">スキルをコピー</button>\n          <a class="nagare-try" href="/app/tameshi/{place}">Gemini で試す</a>')
-                self.assertIn(pair, top)
+            for n in (2, 3, 5, 6, 8):
+                one = (f'<div class="nagare-btns">\n          <button class="nagare-try" type="button" data-copy="skill-src" data-said="skill-said-{n}" '
+                       f'data-step="{n}" data-fallback="/skills/rireki.html">スキルをコピー</button>\n        </div>')
+                self.assertIn(one, top)
                 self.assertIn(f'<span class="nagare-said" id="skill-said-{n}" role="status"></span>', top)
             self.assertEqual(top.count("data-copy="), 6)
             self.assertEqual(top.count('<textarea id="skill-src" hidden>'), 1)  # one hidden guide for all the buttons
@@ -263,9 +264,7 @@ class BuildTest(unittest.TestCase):
             for href in ("/tsukaikata.html", "/kangaekata.html", "/kiji/", "/eizou.html", "/tsukaikata.html#tools", "/kaiseki/", "/sagasu.html"):
                 self.assertIn(f'href="{href}"', top)
             self.assertNotIn("<script", top.split('<section id="mokuji"')[1].split("</main>")[0])
-            for place in ("kaizen", "sekkei", "tesuto"):  # the 作る tab of the app, by the field's name
-                self.assertIn(f'class="nagare-try" href="/app/tameshi/{place}"', top)
-            self.assertNotIn("/tameshi.html", top)
+            self.assertNotIn("tameshi", top)
             with open(os.path.join(out, "skills", "rireki.html"), encoding="utf-8") as f:
                 skill = f.read()
             self.assertIn("/skills/rireki.zip", skill)
@@ -298,61 +297,18 @@ class BuildTest(unittest.TestCase):
             with open(os.path.join(out, "sagasu.json"), encoding="utf-8") as f:
                 index = json.load(f)
             self.assertTrue(any(e["u"].startswith("/kangaekata.html#") and e["h"] for e in index))
-            self.assertTrue(all({"u", "t", "h", "x"} <= set(e) <= {"u", "t", "h", "x", "k"} for e in index))
+            self.assertTrue(all(set(e) == {"u", "t", "h", "x"} for e in index))
 
-
-
-class JidouTest(unittest.TestCase):
-    """The site with the fixes Gemini made by itself (tools/kaiseki_jidou.py) in AIAI_JIDOU."""
-
-    def test_the_fixes_show_on_the_site(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            jidou = os.path.join(tmp, "jidou")
-            os.makedirs(os.path.join(jidou, "kiji"))
-            with open(os.path.join(jidou, "yougo.json"), "w", encoding="utf-8") as f:
-                json.dump([{"word": "くりかえし", "page": "/skills/rireki.html", "hi": "2026-10-14"}], f)
-            with open(os.path.join(jidou, "annai.json"), "w", encoding="utf-8") as f:
-                json.dump([{"from": "/skills/rireki.html", "to": "/skills/genba.html", "text": "写真も読ませられます",
-                            "hi": "2026-10-14"}], f)
-            with open(os.path.join(jidou, "kiji", "jidou-2026-10-14-1.md"), "w", encoding="utf-8") as f:
-                f.write("# 架空の記事\n\n記録から\n\n本文です。\n")
-            with open(os.path.join(jidou, "kiroku.adoc"), "w", encoding="utf-8") as f:
-                f.write("= 記録\n\n== 2026-10-14 検索の言葉「くりかえし」\n:ページ: /skills/rireki.html\n:種類: 自動\n"
-                        "見たこと: 架空\n直したこと: つないだ\n")
-            out = os.path.join(tmp, "public")
-            make_site.OUT, make_site.JIDOU = out, jidou
-            try:
-                make_site.main()
-            finally:
-                make_site.JIDOU = ""
-
-            def page(path):
-                with open(os.path.join(out, path), encoding="utf-8") as f:
-                    return f.read()
-            self.assertIn('class="annai"', page("skills/rireki.html"))
-            self.assertIn("写真も読ませられます", page("skills/rireki.html"))
-            self.assertIn("Gemini が自動で書きました", page("kiji/jidou-2026-10-14-1.html"))
-            self.assertIn("Gemini が自動で", page("kaiseki/kiroku.html"))
-            index = json.loads(page("sagasu.json"))
-            self.assertIn("くりかえし", [e.get("k", "") for e in index if e["u"] == "/skills/rireki.html"][0])
 
 
 class WakuTest(unittest.TestCase):
     """The "あわせて読む" frame (kaiseki/sekkei.adoc, chapter 10)."""
 
-    def build(self, waku=None):
+    def build(self):
         with tempfile.TemporaryDirectory() as tmp:
-            jidou = os.path.join(tmp, "jidou")
-            os.makedirs(jidou)
-            if waku is not None:
-                with open(os.path.join(jidou, "waku.json"), "w", encoding="utf-8") as f:
-                    json.dump(waku, f)
             out = os.path.join(tmp, "public")
-            make_site.OUT, make_site.JIDOU = out, jidou
-            try:
-                make_site.main()
-            finally:
-                make_site.JIDOU = ""
+            make_site.OUT = out
+            make_site.main()
             pages = {}
             for root, _, files in os.walk(out):
                 for name in files:
@@ -370,28 +326,21 @@ class WakuTest(unittest.TestCase):
         for url in ("/index.html", "/sagasu.html", "/404.html", "/kaiseki/index.html", "/kaiseki/kiroku.html", "/kiji/index.html"):
             self.assertNotIn('class="waku"', pages[url], url)
 
-    def test_without_a_record_the_order_of_the_manual_decides(self):
+    def test_the_order_of_the_manual_decides(self):
         t = self.build()["/skills/rireki.html"]
         links = re.findall(r'<a class="waku-card" href="([^"]+)" data-waku>', t)
         self.assertEqual(links, ["/skills/website.html", "/shoukai/aiai-tools.html", "/skills/moushikomi.html"])
-        self.assertIn("読まれ方の記録から選んでいます", t)
+        self.assertNotIn("読まれ方の記録から選んでいます", t)
         # the page's own guide is not in its frame
         own = re.findall(r'<a class="waku-card" href="([^"]+)" data-waku>', self.build()["/skills/website.html"])
         self.assertNotIn("/skills/website.html", own)
         self.assertEqual(own[0], "/skills/moushikomi.html")
 
-    def test_the_record_decides_and_unknown_pages_are_left_out(self):
-        pages = self.build({"/skills/rireki.html": ["/skills/genba.html", "/skills/nowhere.html", "/shoukai/weather.html"]})
-        links = re.findall(r'<a class="waku-card" href="([^"]+)" data-waku>', pages["/skills/rireki.html"])
-        self.assertEqual(links, ["/skills/genba.html", "/shoukai/weather.html"])
-        # a page the record does not name keeps the order of the manual
-        self.assertIn('href="/skills/website.html" data-waku', pages["/skills/genba.html"])
-
     def test_the_cards_hold_only_the_sites_own_pages(self):
         for url, t in self.build().items():
             for aside in re.findall(r'<aside class="waku".*?</aside>', t, re.S):
                 hrefs = re.findall(r'href="([^"]+)"', aside)
-                self.assertTrue(all(h.startswith(("/skills/", "/shoukai/", "/kaiseki/")) for h in hrefs), url)
+                self.assertTrue(all(h.startswith(("/skills/", "/shoukai/")) for h in hrefs), url)
                 self.assertLessEqual(len(re.findall(r'class="waku-card"', aside)), 3)
 
     def test_the_frame_script_sends_waku_not_link(self):

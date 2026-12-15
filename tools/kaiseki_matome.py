@@ -119,8 +119,8 @@ def summary(db, site, day, suspect=""):
         """The page a link goes to: its path, without what follows #."""
         return value.split("#")[0]
 
-    # Where readers went from each page, by the plain links and by the "あわせて読む" frame; the frame
-    # is chosen from these (kaiseki_jidou.py), so the counts are not cut to the top ones
+    # Where readers went from each page, by the plain links and by the "あわせて読む" frame; all the counts
+    # are kept, not only the top ones
     moves = collections.defaultdict(lambda: [0, 0])
     for kind, i in (("link", 0), ("waku", 1)):
         for (path, value), n in events[kind].items():

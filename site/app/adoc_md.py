@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""AsciiDoc to Markdown for the documents the app shows: the user manual (site/make_assets.py copies it
-into the app) and the results of the 作る tab (tameshi_view.py). Only the standard library is used."""
+"""AsciiDoc to Markdown for the user manual the app shows (site/make_assets.py copies it into the
+app). Only the standard library is used."""
 import re
 
 
