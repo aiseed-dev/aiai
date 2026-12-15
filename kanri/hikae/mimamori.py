@@ -176,9 +176,11 @@ PROBE = re.compile(r"\.(env|git|aws|ssh|php|asp|aspx|jsp|cgi|bak|sql|yml|yaml)(\
                    r"\.vscode|CLAUDE\.md|AGENTS\.md|copilot-instructions|boaform|HNAP1|manager/html|solr/|jenkins|druid|geoserver)", re.I)
 SSH_OK = re.compile(r"Accepted \S+ for (\S+) from (\S+)")
 SSH_NG = re.compile(r"Invalid user|authenticating user|Failed (?:password|publickey)|Unable to negotiate")
-IMAP_OK = re.compile(r"imap-login: Login: user=<([^>]*)>.*?rip=([^,\s]+)")
+# Dovecot 2.4 writes "Logged in:", 2.3 wrote "Login:"
+IMAP_OK = re.compile(r"imap-login: Log(?:ged in|in): user=<([^>]*)>.*?rip=([^,\s]+)")
 IMAP_NG = re.compile(r"imap-login: .*auth[ _]failed.*?rip=([^,\s]+)")
-SASL_OK = re.compile(r"sasl_username=(\S+)")
+# a refused try also carries sasl_username=, so a success is the line with client=
+SASL_OK = re.compile(r"client=\S*\[([^\]]+)\].*?sasl_username=(\S+)")
 SASL_NG = re.compile(r"\[([^\]]+)\]: SASL \S+ authentication failed")
 
 
@@ -225,8 +227,9 @@ def logins(since):
             g = SSH_OK.search(m)
             if g:
                 k = "sftp" if g[1] in sftp else "ssh"
-                n[k][g[1]] += 1
-                ok[k][g[1]].add(g[2])
+                who = "root(控えの機械が写しに来る)" if g[1] == "root" else g[1]
+                n[k][who] += 1
+                ok[k][who].add(g[2])
             elif SSH_NG.search(m):
                 ng["ssh"][0] += 1
                 ng["ssh"][1].add(first_ip(m))
@@ -241,14 +244,13 @@ def logins(since):
                     ng["mail"][0] += 1
                     ng["mail"][1].add(g[1])
         elif ident.startswith("postfix/"):
-            g = SASL_OK.search(m)
+            g = SASL_NG.search(m)
             if g:
-                n["smtp"][g[1]] += 1
-                f = re.search(r"client=\S*\[([^\]]+)\]", m)
-                ok["smtp"][g[1]].add(f[1] if f else "")
-            elif SASL_NG.search(m):
                 ng["mail"][0] += 1
-                ng["mail"][1].add(SASL_NG.search(m)[1])
+                ng["mail"][1].add(g[1])
+            elif g := SASL_OK.search(m):
+                n["smtp"][g[2]] += 1
+                ok["smtp"][g[2]].add(g[1])
             elif ident == "postfix/smtp" and "status=sent" in m:
                 mails["sent"] += 1
         elif unit == "mail-inbound.service":
