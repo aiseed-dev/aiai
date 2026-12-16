@@ -139,10 +139,11 @@ sudo rtcwake -m off -s 180
 
 [source,bash]
 ----
-sudo systemctl enable --now hikae-nemuru.timer
+sudo systemctl enable --now hikae-nemuru.timer hikae-mezamashi.service
 ----
 
 昼に作業するときは、電源のボタンで起動します。ログインしている間は、4:30 になっても切れません。
+作業を終えて `sudo poweroff` で切っても、次の夜 2:30 に起きます(`hikae-mezamashi` が、切るたびに目覚ましを書きます)。
 
 == 2. 知らせのメールが来たら
 

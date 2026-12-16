@@ -2,8 +2,23 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Power the backup machine off and set the RTC alarm to wake it before the next night's run.
 # A person logged in (ssh or console) keeps it on, so a manual session is never cut off.
+#   hikae-nemuru             at 4:30 (hikae-nemuru.timer): power off and set the alarm
+#   hikae-nemuru mezamashi   at every shutdown (hikae-mezamashi.service): only set the alarm, so a
+#                            machine started and stopped by hand in the day still wakes at night
 set -eu
 WAKE="${HIKAE_WAKE:-02:30}"
+
+next_wake() {
+    t=$(date -d "today $WAKE" +%s)
+    [ "$t" -gt "$(date +%s)" ] || t=$(date -d "tomorrow $WAKE" +%s)
+    echo "$t"
+}
+
+if [ "${1:-}" = mezamashi ]; then
+    t=$(next_wake)
+    echo "wake at $(date -d "@$t" '+%F %R')"
+    exec /usr/sbin/rtcwake -m no -t "$t"
+fi
 
 busy() {
     for u in hikae-monthly hikae-weekly hikae-daily hikae-kurabe; do
@@ -22,7 +37,6 @@ if [ -n "$(loginctl list-sessions --no-legend)" ]; then
     exit 0
 fi
 
-t=$(date -d "today $WAKE" +%s)
-[ "$t" -gt "$(date +%s)" ] || t=$(date -d "tomorrow $WAKE" +%s)
+t=$(next_wake)
 echo "power off; wake at $(date -d "@$t" '+%F %R')"
 exec /usr/sbin/rtcwake -m off -t "$t"
