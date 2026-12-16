@@ -126,9 +126,12 @@ systemctl list-timers 'hikae-*' --no-pager
 控えの機械は、毎晩 2:30 に時計の目覚ましで起き、写し終えた 4:30 に電源を切ります(設計書の 7)。
 先に、この機械が時計の目覚ましで起きられるかを、機械のそばで試します。次を打つと電源が切れ、3 分後に起きるはずです。
 
+`hikae-mezamashi` が動いていれば、先に止めます。止めないと、電源を切る時に目覚ましを次の 2:30 に書き替え、3 分後には起きません。
+
 [source,bash]
 ----
 ls /sys/class/rtc/rtc0/wakealarm
+sudo systemctl stop hikae-mezamashi.service
 sudo rtcwake -m off -s 180
 ----
 
