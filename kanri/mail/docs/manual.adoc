@@ -88,52 +88,31 @@ sudo postqueue -f
 
 == 4. 利用者
 
-パスワードは、作ったときに画面に出ます。iPhone と Mac の「パスワード」アプリに控えます。コマンドの行と、ログには
-出ない形です。
-
-メールのアプリには、受信は IMAP(`mail.aiseed.dev`、993、SSL)、送信は SMTP(`mail.aiseed.dev`、465、SSL)、
-利用者の名前はアドレスそのままを入れます。
-
-下の命令の `taro@aiseed.dev` は架空のアドレスです。打つときは、扱うアドレスに替えます。
-
-=== 4.1 パスワードを作り直す
-
-deb2 で(`u=` の行だけ替える):
+アドレスは、deb2 の `mail-riyousha` で作り、パスワードを替え、止めます。`taro@aiseed.dev` は架空のアドレスです。
+打つときは、扱うアドレスに替えます。
 
 [source,bash]
 ----
-u=taro@aiseed.dev
-p=$(openssl rand -base64 18); echo "$u のパスワード: $p"
-h=$(printf '%s\n%s\n' "$p" "$p" | doveadm pw -s ARGON2ID | tail -1)
-[ -n "$h" ] && sudo sed -i "s|^$u:[^:]*:|$u:$h:|" /etc/dovecot/users
-sudo doveadm auth test "$u"
+sudo mail-riyousha tasu taro@aiseed.dev
 ----
 
-最後の行は、パスワードを聞いてきます。今出たパスワードを貼って、`succeeded` なら替わっています。Dovecot は、
-`/etc/dovecot/users` が替わると、自分で読み直します。iPhone と Mac のメールのアプリのパスワードも、替えます。
+[cols="2,3"]
+|===
+|命令 |すること
 
-=== 4.2 足す
+|`sudo mail-riyousha tasu <アドレス>` |アドレスを作り、パスワードを画面に 1 度だけ出す
+|`sudo mail-riyousha pw <アドレス>` |パスワードを作り直して画面に出し、つながっているメールのアプリを切る
+|`sudo mail-riyousha tomeru <アドレス>` |アドレスを止め、つながっているメールのアプリを切る
+|`sudo mail-riyousha ichiran` |今あるアドレスを出す
+|===
 
-[source,bash]
-----
-u=taro@aiseed.dev
-sudo grep -q "^$u:" /etc/dovecot/users && echo "もう在る" || {
-p=$(openssl rand -base64 18); echo "$u のパスワード: $p"
-h=$(printf '%s\n%s\n' "$p" "$p" | doveadm pw -s ARGON2ID | tail -1)
-[ -n "$h" ] && echo "$u:$h::::::" | sudo tee -a /etc/dovecot/users >/dev/null
-echo "$u    $u" | sudo tee -a /etc/postfix/sender_login >/dev/null
-sudo postmap /etc/postfix/sender_login; }
-----
-
-`tee -a` の `-a` を落とすと、ほかの利用者が消えます。`/etc/dovecot/users` と `/etc/postfix/sender_login` の両方に
-足します。片方だけだと、読めても送れません。
-
-=== 4.3 止める
-
-`/etc/dovecot/users` と `/etc/postfix/sender_login` から、その行を消し、`sudo postmap /etc/postfix/sender_login` を
-打ちます。つながったままのメールのアプリは、それでは切れないので、`sudo doveadm kick taro@aiseed.dev` で切ります。
-箱(`/var/vmail/aiseed.dev/<名前>/`)は、消さずに置きます。その名前宛てのメールは、断られるようになります。代表に回す
-ときは、Worker の変数 `ALIASES` に、その名前の行を足します。
+* 出たパスワードは、iPhone か Mac の「パスワード」アプリに控えます。コマンドの行とログには出ません。
+* メールのアプリに入れる値は、[使う人のマニュアル](user-manual.adoc)にあります。受信は IMAP(`mail.aiseed.dev`、993、SSL)、
+  送信は SMTP(`mail.aiseed.dev`、465、SSL)、利用者の名前はアドレスそのままです。
+* Cloudflare の画面は触りません。どの宛先のメールも Worker に送る決まり(catch-all)があるので、作ったアドレス宛てのメールは
+  そのまま届きます。箱(`/var/vmail/aiseed.dev/<名前>/`)は、最初のメールが届くかログインしたときに Dovecot が作ります。
+* 止めても、箱は消しません。その名前宛てのメールは、断られるようになります。代表に回すときは、Worker の変数 `ALIASES` に、
+  その名前の行を足します。
 
 == 5. 名前の記録
 
@@ -183,7 +162,7 @@ DKIM の鍵(`/etc/opendkim/keys`)と、利用者のパスワード(`/etc/dovecot
 
 . 設計書の「順」と「設定」で、部品と設定を入れる。
 . DKIM の鍵を作り直し、Cloudflare の `deb2._domainkey` を新しい値に替える。
-. 利用者のパスワードを、上の「4.2 足す」で作り直し、メールのアプリに入れ直す。
+. 利用者のパスワードを、4 の `sudo mail-riyousha pw <アドレス>` で作り直し、メールのアプリに入れ直す。
 . 箱を、写しから `/var/vmail` に戻し、`sudo chown -R vmail:vmail /var/vmail` を打つ。
 
 入られたときも、直して使い続けるのではなく、同じ順で作り直します。入った人が何を置いたかは、全部は分からないため
@@ -197,8 +176,8 @@ DKIM の鍵(`/etc/opendkim/keys`)と、利用者のパスワード(`/etc/dovecot
 
 == 8. 家の外から読む(993 と 465 を開ける)
 
-読む口(993)と送る口(465)を、外に開けます。開ける前に、利用者のパスワードが、4.1 の作り方(`openssl rand`)で
-作った物かを確かめます。覚えやすい言葉なら、4.1 で作り直します。
+読む口(993)と送る口(465)を、外に開けます。開ける前に、利用者のパスワードが、4 の `mail-riyousha` で
+作った物かを確かめます。覚えやすい言葉なら、`sudo mail-riyousha pw <アドレス>` で作り直します。
 
 === 8.1 ルーター
 
