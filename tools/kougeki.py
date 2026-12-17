@@ -205,8 +205,8 @@ def earlier_days(folder, today):
                     with open(os.path.join(folder, f), encoding="utf-8") as fh:
                         r = json.load(fh)
                     top = r["ssh"]["top_ips"][0] if r["ssh"]["top_ips"] else ["", 0]
-                    lines.append(f"- {f[:-5]}: SSH の試み {r['ssh']['attempts']} 回(多い相手 {top[0]} {top[1]} 回)、鍵で入れた {r['ssh']['accepted']} 回、"
-                                 f"HTTP {r['http']['requests']} 件のうち穴を探す物 {r['http']['probes']} 件、開いている口 {len(r['ports'])}")
+                    lines.append(f"- {f[:-5]}: SSH の試み {r['ssh']['attempts']} 回(多い接続元 {top[0]} {top[1]} 回)、鍵でログインした {r['ssh']['accepted']} 回、"
+                                 f"HTTP {r['http']['requests']} 件のうち脆弱性を探す物 {r['http']['probes']} 件、開いているポート {len(r['ports'])}")
                 except (OSError, ValueError, KeyError):
                     pass
     return lines
@@ -214,11 +214,11 @@ def earlier_days(folder, today):
 
 def ai_note(r, folder, ai, model):
     before = earlier_days(folder, r["day"])
-    prompt = ("あなたは、個人が持つ小さなサーバーの、1 日分の攻撃の記録を読む係です。サーバーには何もできず、読んで短く書くだけです。\n"
+    prompt = ("あなたは、個人が持つ小さなサーバーの、1 日分の攻撃のログを読む担当です。サーバーには何もできず、読んで短く書くだけです。\n"
               "次の今日の記録と、前の日の数を見て、日本語の「です・ます」の説明文で、8 行以内で書いてください。\n"
-              "1. 前の日と比べて、いつもと違うこと(増えた、減った、新しい種類の物、新しく開いた口)。無ければ「いつもどおりです」と書きます\n"
+              "1. 前の日と比べて、いつもと違うこと(増えた、減った、新しい種類の物、新しく開いたポート)。無ければ「いつもどおりです」と書きます\n"
               "2. 人が手を打った方がよいこと。無ければ「手を打つことはありません」と書きます\n"
-              "推測で書かず、記録にある数だけを使います。パスワードでの認証が切ってあれば、SSH の試みは入れないので、回数が多くても手を打つ物ではありません。\n\n"
+              "推測で書かず、ログにある数だけを使います。パスワード認証が無効なら、SSH の試みではログインできないので、回数が多くても対処は要りません。\n\n"
               f"<今日の記録>\n{r['adoc']}\n</今日の記録>\n\n<前の日>\n" + ("\n".join(before) or "(まだありません)") + "\n</前の日>\n")
     name = model or ("gemini-3.5-flash" if ai == "gemini" else "claude")
     try:
@@ -234,27 +234,27 @@ def adoc(r):
     lines = [f"= サーバーの攻撃の記録 {r['day']}", f":日付: {r['day']}", f":日時: {r['when']}", f":範囲: 直近 {r['hours']} 時間",
              f":ホスト: {r['host']}", "",
              "== SSH", "",
-             f"失敗したログインの試み: {s['attempts']} 回。鍵で入れた回数: {s['accepted']} 回。"]
+             f"失敗したログインの試み: {s['attempts']} 回。鍵でログインした回数: {s['accepted']} 回。"]
     if s["settings"]:
         pw = s["settings"].get("passwordauthentication")
-        lines.append("パスワードでの認証は " + ("切ってあります(鍵だけ)。" if pw == "no" else "有効です。鍵だけにすることを勧めます。")
+        lines.append("パスワード認証は " + ("無効です(鍵認証だけ)。" if pw == "no" else "有効です。鍵認証だけにすることを勧めます。")
                      + f" root でのログイン: {s['settings'].get('permitrootlogin', '?')}。")
     if s["top_ips"]:
-        lines += ["", "多い相手:"] + [f"- {ip}: {n} 回" for ip, n in s["top_ips"]]
+        lines += ["", "多い接続元:"] + [f"- {ip}: {n} 回" for ip, n in s["top_ips"]]
     if s["top_users"]:
-        lines += ["", "試された名前:"] + [f"- {u}: {n} 回" for u, n in s["top_users"]]
+        lines += ["", "試されたユーザー名:"] + [f"- {u}: {n} 回" for u, n in s["top_users"]]
     lines += ["", "== HTTP", "",
-              f"要求: {h['requests']} 件({'アクセスログ' if h['source'] == 'access log' else '失敗した要求の記録だけ'})。"
-              f"穴を探す要求: {h['probes']} 件。"]
+              f"リクエスト: {h['requests']} 件({'アクセスログ' if h['source'] == 'access log' else '失敗したリクエストのログだけ'})。"
+              f"脆弱性を探すリクエスト: {h['probes']} 件。"]
     if h["by_host"]:
         lines += ["", "ホストごと:"] + [f"- {host or '(無し)'}: {n} 件" for host, n in h["by_host"]]
     if h["probe_paths"]:
-        lines += ["", "探された所:"] + [f"- {p}: {n} 件" for p, n in h["probe_paths"]]
+        lines += ["", "探されたパス:"] + [f"- {p}: {n} 件" for p, n in h["probe_paths"]]
     if h["probe_ips"]:
-        lines += ["", "探してきた相手:"] + [f"- {ip}: {n} 件" for ip, n in h["probe_ips"]]
+        lines += ["", "探してきた接続元:"] + [f"- {ip}: {n} 件" for ip, n in h["probe_ips"]]
     if h["scanners"]:
-        lines += ["", "走査の道具の名乗り:"] + [f"- {ua}: {n} 件" for ua, n in h["scanners"]]
-    lines += ["", "== 外に開いている口", ""] + [f"- {local} ({proc})" for local, proc in r["ports"]]
+        lines += ["", "スキャナーの User-Agent:"] + [f"- {ua}: {n} 件" for ua, n in h["scanners"]]
+    lines += ["", "== 外に開いているポート", ""] + [f"- {local} ({proc})" for local, proc in r["ports"]]
     if r.get("ai"):
         lines += ["", f"== AI の所見({r['ai']['model']})", "", r["ai"]["text"] or f"(読めませんでした: {r['ai'].get('error', '')})"]
     return "\n".join(lines) + "\n"

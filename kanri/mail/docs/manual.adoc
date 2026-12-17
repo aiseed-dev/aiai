@@ -3,21 +3,20 @@
 :toc:
 :toc-title: 目次
 
-動いているメールを回すための手引きです。形と、入れるときの設定は、設計書(`design.adoc`)にあります。
+動いているメールサーバーを運用するための手引きです。構成と、インストールするときの設定は、設計書(`design.adoc`)にあります。
 
-メールの性格から、運用で気を付ける所は 3 つです。
+メールの性質から、運用で気を付ける点は 3 つです。
 
-* *止まっても、誰も気付かない。* 届かないメールは、届かないことが見えません。受ける道が長い(Cloudflare → Worker →
-  Caddy → 受け口 → Dovecot)ので、どこで止まったかを、順に見ます。
-* *ほかのアカウントの元になる。* パスワードの作り直しのメールが、ここに届きます。利用者とパスワードは、ここに書いた
-  形でだけ触ります。
-* *相手が受けるかは、こちらで決められない。* 名前の記録(SPF、DKIM、DMARC)と、家の番地の評判で、相手が断ります。
+* *止まっても、誰も気付かない。* 届かないメールは、届かないことが見えません。受信の経路が長い(Cloudflare → Worker →
+  Caddy → `mail-inbound` → Dovecot)ので、どこで止まったかを、順に見ます。
+* *ほかのアカウントの元になる。* パスワードの再設定のメールが、ここに届きます。ユーザーとパスワードは、ここに書いた
+  方法でだけ変更します。
+* *相手が受けるかは、こちらで決められない。* DNS レコード(SPF、DKIM、DMARC)と、送信元の IP アドレスの評判で、相手のサーバーが拒否します。
 
-deb2 で `sudo` を打つのは、人です。AI に deb2 へ入る鍵を渡すときは、見る命令だけが通るように縛ります。
 
 == 1. 動いているかを見る
 
-手元の機械から(見る命令だけなので、AI でも打てます):
+手元の PC から(表示するだけの命令なので、AI でも実行できます):
 
 [source,bash]
 ----
@@ -25,39 +24,39 @@ for u in postfix dovecot opendkim mail-inbound certbot.timer; do printf '%s ' $u
 ssh deb2 "systemctl --no-pager --failed"
 ----
 
-全部 `active` で、止まった物が 0 なら、deb2 の側は動いています。
+全部 `active` で、停止しているユニットが 0 なら、deb2 は正常に動いています。
 
-deb2 で、送り待ちのメールを見ます。
+deb2 で、送信キューを見ます。
 
 [source,bash]
 ----
 sudo postqueue -p
 ----
 
-`Mail queue is empty` なら、送り残しはありません。
+`Mail queue is empty` なら、送信待ちのメールはありません。
 
 == 2. 届かないとき
 
-外から送った物が届かないときは、受ける道の順に見ます。
+外から送ったメールが届かないときは、受信の経路の順に見ます。
 
 . *Cloudflare の Email Routing の Activity log。* そのメールの行の状態を見ます。
 ** `Handled`: Worker に渡った。次の 2 へ。
-** `Rejected`: SPF、DKIM、DMARC が通らず、Cloudflare が断った。送り主の側の問題です。行を開くと、どれが通らなかったかが
-   出ます。
-** `Dropped`、`Error`: Email Routing の決まり(catch-all が Worker `mail-in` に送る)が外れていないかを見ます。
-. *Worker の記録。* Workers & Pages → `mail-in` → Observability。`deb2 に渡せない: 526` などの誤りが出ます。526 は、
-  Caddy の `mail-in.aiseed.dev` の証明書の問題です(下の「6. 証明書」)。502 は、受け口が止まっています。このとき、
-  Cloudflare は送り主に一時の断りを返し、送り主が送り直します。
-. *deb2 の受け口。*
+** `Rejected`: SPF、DKIM、DMARC が通らず、Cloudflare が拒否した。送信者の側の問題です。行を開くと、どれが通らなかったかが
+   表示されます。
+** `Dropped`、`Error`: Email Routing のルール(catch-all を Worker `mail-in` に送る)が外れていないかを見ます。
+. *Worker のログ。* Workers & Pages → `mail-in` → Observability。`deb2 に渡せない: 526` などのエラーが出ます。526 は、
+  Caddy の `mail-in.aiseed.dev` の証明書の問題です(下の「6. 証明書」)。502 は、`mail-inbound` が止まっています。このとき、
+  Cloudflare は送信者のサーバーに一時エラーを返し、送信者のサーバーが再送します。
+. *deb2 の `mail-inbound`。*
 +
 [source,bash]
 ----
 sudo journalctl -u mail-inbound --since today
 ----
 +
-`渡した: … バイト` が、1 通ごとに出ます。宛先と送り主は、書いていません。`Dovecot に渡せない` は、Dovecot が
-止まっています。`添付を断った: 通さない種類の添付`、`添付を断った: マクロ入りの Office` などは、添付で断った物です。送り主には断りが返っています。
-`疑わしい: 見える文字とリンクの行き先が違う` などは、断らずに「疑わしい」のフォルダーに入れた物です。
+`渡した: … バイト` が、1 通ごとに出ます。宛先と送信者は、ログに書きません。`Dovecot に渡せない` は、Dovecot が
+止まっています。`添付ファイルを拒否: 許可していない種類の添付ファイル`、`添付ファイルを拒否: マクロ入りの Office` などは、添付ファイルを理由に拒否したメールです。送信者にはエラーが返っています。
+`疑わしい: 見える文字とリンクの行き先が違う` などは、拒否せずに「疑わしい」フォルダーに入れたメールです。
 . *deb2 の Dovecot。*
 +
 [source,bash]
@@ -73,10 +72,11 @@ sudo postqueue -p
 sudo journalctl -u postfix --since today | grep -e status=bounced -e status=deferred
 ----
 
-* `bounced` で、相手の返事に `spamhaus` などの名簿の名前があるとき: 家の番地が、その名簿に載っています。道は、
-  設計書の「形」の「番地の名簿で断られたとき」の 2 つ(名簿から外す申し出をする、その相手だけ中継を通す)です。
-* 待ちの物が溜まり、`opendkim` が止まっているとき: Postfix は、署名ができないと送らずに待ちます。OpenDKIM を動かして
-  から、送り直させます。
+* `bounced` で、相手の応答に `spamhaus` などのブロックリストの名前があるとき: 送信元の IP アドレスが、そのブロックリストに
+  載っています。対処は、設計書の「構成」の「ブロックリストで拒否されたとき」の 2 つ(ブロックリストからの削除を申請する、
+  その相手だけリレーサーバーを通す)です。
+* 送信キューが溜まり、`opendkim` が止まっているとき: Postfix は、署名ができないと送信せずに待ちます。OpenDKIM を起動して
+  から、再送させます。
 +
 [source,bash]
 ----
@@ -84,12 +84,12 @@ sudo systemctl restart opendkim
 sudo postqueue -f
 ----
 * 相手に届いたが、迷惑メールに入るとき: 届いたメールのヘッダーで、`spf=`、`dkim=`、`dmarc=` が `pass` かを見ます。
-  `fail` なら、下の「5. 名前の記録」を見ます。
+  `fail` なら、下の「5. DNS レコード」を見ます。
 
-== 4. 利用者
+== 4. ユーザー
 
-アドレスは、deb2 の `mail-user` で作り、パスワードを替え、止めます。`taro@aiseed.dev` は架空のアドレスです。
-打つときは、扱うアドレスに替えます。
+メールアドレスは、deb2 の `mail-user` で作成、パスワードの再設定、削除をします。`taro@aiseed.dev` は架空のアドレスです。
+実行するときは、対象のアドレスに替えます。
 
 [source,bash]
 ----
@@ -100,24 +100,25 @@ sudo mail-user add taro@aiseed.dev
 |===
 |命令 |すること
 
-|`sudo mail-user add <アドレス>` |アドレスを作り、パスワードを画面に 1 度だけ出す
-|`sudo mail-user passwd <アドレス>` |パスワードを作り直して画面に出し、つながっているメールのアプリを切る
-|`sudo mail-user remove <アドレス>` |アドレスを止め、つながっているメールのアプリを切る
-|`sudo mail-user list` |今あるアドレスを出す
+|`sudo mail-user add <アドレス>` |アドレスを作成し、パスワードを画面に 1 度だけ表示する
+|`sudo mail-user passwd <アドレス>` |パスワードを再発行して画面に表示し、接続中のメールアプリを切断する
+|`sudo mail-user remove <アドレス>` |アドレスを削除し、接続中のメールアプリを切断する
+|`sudo mail-user list` |今あるアドレスを一覧で表示する
 |===
 
-* 出たパスワードは、iPhone か Mac の「パスワード」アプリに控えます。コマンドの行とログには出ません。
-* メールのアプリに入れる値は、[使う人のマニュアル](user-manual.adoc)にあります。受信は IMAP(`mail.aiseed.dev`、993、SSL)、
-  送信は SMTP(`mail.aiseed.dev`、465、SSL)、利用者の名前はアドレスそのままです。
-* Cloudflare の画面は触りません。どの宛先のメールも Worker に送る決まり(catch-all)があるので、作ったアドレス宛てのメールは
-  そのまま届きます。箱(`/var/vmail/aiseed.dev/<名前>/`)は、最初のメールが届くかログインしたときに Dovecot が作ります。
-* 止めても、箱は消しません。その名前宛てのメールは、断られるようになります。代表に回すときは、Worker の変数 `ALIASES` に、
-  その名前の行を足します。
+* 表示されたパスワードは、iPhone か Mac の「パスワード」アプリに保存します。コマンドラインとログには残りません。
+* メールアプリに設定する値は、[使う人のマニュアル](user-manual.adoc)にあります。受信は IMAP(`mail.aiseed.dev`、993、SSL)、
+  送信は SMTP(`mail.aiseed.dev`、465、SSL)、ユーザー名はメールアドレスです。
+* Cloudflare の設定は変えません。すべての宛先のメールを Worker に送るルール(catch-all)があるので、作成したアドレス宛ての
+  メールはそのまま届きます。メールボックス(`/var/vmail/aiseed.dev/<名前>/`)は、最初のメールが届くかログインしたときに
+  Dovecot が作ります。
+* 削除しても、メールボックスは消しません。そのアドレス宛てのメールは拒否されるようになります。代表に転送するときは、
+  Worker の変数 `ALIASES` に、そのアドレスの行を足します。
 
-== 5. 名前の記録
+== 5. DNS レコード
 
-Cloudflare は、Email Routing の設定を触ると、SPF を自分の形に書き直すことがあります(2026-12-04 に、家の番地が
-抜けたのを見ました)。Email Routing の画面を触った後は、手元の機械で見ます。
+Cloudflare は、Email Routing の設定を触ると、SPF を自分の形に書き直すことがあります(2026-12-04 に、家の固定 IP アドレスが
+抜けたのを見ました)。Email Routing の設定を変えた後は、手元の PC で確かめます。
 
 [source,bash]
 ----
@@ -125,15 +126,15 @@ dig +short TXT aiseed.dev @1.1.1.1 | grep spf
 dig +short TXT _dmarc.aiseed.dev @1.1.1.1
 ----
 
-SPF に `ip4:<家の固定の番地>` があること。DKIM は、deb2 で `sudo opendkim-testkey -d aiseed.dev -s deb2 -vvv` が
+SPF に `ip4:<家の固定 IP アドレス>` があること。DKIM は、deb2 で `sudo opendkim-testkey -d aiseed.dev -s deb2 -vvv` が
 `key OK` を出すこと。
 
 === 5.1 DMARC を `p=reject` に上げる
 
-ほかの人にアカウントを渡す前に、上げます(設計書の「名前の記録」)。
+ほかの人にアカウントを渡す前に、上げます(設計書の「DNS レコード」)。
 
-. postmaster@ が届くように、Worker の変数 `ALIASES` を置きます。
-. メールのアプリから、Gmail のアドレスに 1 通送ります。Gmail で、そのメールの「メッセージのソースを
+. postmaster@ 宛てのメールが届くように、Worker の変数 `ALIASES` を置きます。
+. メールアプリから、Gmail のアドレスに 1 通送ります。Gmail で、そのメールの「メッセージのソースを
   表示」を開き、SPF、DKIM、DMARC の 3 つが `PASS` で、DKIM が `aiseed.dev` の物であることを見ます。
 . aiseed.dev の名前で、Google(前のメールのサービス)から送っている物が無いことを確かめ、Cloudflare の DNS で、SPF の
   `include:_spf.google.com` を外します。
@@ -142,57 +143,58 @@ SPF に `ip4:<家の固定の番地>` があること。DKIM は、deb2 で `sud
 
 == 6. 証明書
 
-2 つとも、certbot の timer が、自分で取り直します。
+2 つとも、certbot の timer が自動で更新します。
 
-* `mail.aiseed.dev`: 読む口と送る口。取り直すと、Postfix と Dovecot を読み直させます。
-* `mail-in.aiseed.dev`: Worker が deb2 に渡す道。取り直すと、`/usr/local/sbin/mail-in-cert-hook` が Caddy に写して、
-  読み直させます。
+* `mail.aiseed.dev`: 受信(IMAP)と送信(SMTP)のポート用。更新すると、Postfix と Dovecot を再読み込みさせます。
+* `mail-in.aiseed.dev`: Worker から deb2 への経路用。更新すると、`/usr/local/sbin/mail-in-cert-hook` が Caddy の所にコピーして、
+  再読み込みさせます。
 
-期限は、deb2 で `sudo certbot certificates` で見えます。期限が 30 日を切っていたら、取り直しが失敗しています。
-`sudo journalctl -u certbot` を見ます。certbot のトークン(`/etc/letsencrypt/cloudflare.ini`)が取り消されていると、
-取れません。
+期限は、deb2 で `sudo certbot certificates` で見えます。期限が 30 日を切っていたら、更新に失敗しています。
+`sudo journalctl -u certbot` を見ます。certbot のトークン(`/etc/letsencrypt/cloudflare.ini`)が無効になっていると、
+更新できません。
 
-== 7. 壊れたとき、入られたとき
+== 7. 壊れたとき、侵入されたとき
 
-箱は `/var/vmail` です。1 通が 1 つのファイルなので、写しを、そのまま戻せます。写しは、控えの機械が夜ごとに取りに
-行きます。戻し方は、link:../../hikae/docs/manual.adoc[メールの控えのマニュアル] の「3. 戻す」です。
+メールボックスは `/var/vmail` です。1 通が 1 つのファイルなので、バックアップからそのまま戻せます。バックアップは、バックアップ機が
+毎晩取りに来ます。戻し方は、link:../../hikae/docs/manual.adoc[メールのバックアップのマニュアル] の「3. 戻す」です。
 
-DKIM の鍵(`/etc/opendkim/keys`)と、利用者のパスワード(`/etc/dovecot/users`)は、写しに入れません。deb2 を作り直す
+DKIM の鍵(`/etc/opendkim/keys`)と、ユーザーのパスワード(`/etc/dovecot/users`)は、バックアップに入れません。deb2 を作り直す
 ときは、次をします。
 
-. 設計書の「順」と「設定」で、部品と設定を入れる。
+. 設計書の「手順」と「設定」で、パッケージと設定を入れる。
 . DKIM の鍵を作り直し、Cloudflare の `deb2._domainkey` を新しい値に替える。
-. 利用者のパスワードを、4 の `sudo mail-user passwd <アドレス>` で作り直し、メールのアプリに入れ直す。
-. 箱を、写しから `/var/vmail` に戻し、`sudo chown -R vmail:vmail /var/vmail` を打つ。
+. ユーザーのパスワードを、4 の `sudo mail-user passwd <アドレス>` で再発行し、メールアプリに入れ直す。
+. メールボックスを、バックアップから `/var/vmail` に戻し、`sudo chown -R vmail:vmail /var/vmail` を打つ。
 
-入られたときも、直して使い続けるのではなく、同じ順で作り直します。入った人が何を置いたかは、全部は分からないため
+侵入されたときも、直して使い続けるのではなく、同じ手順で作り直します。侵入した人が何を置いたかは、全部は分からないため
 です。違うのは、次の 3 つです。
 
-* 戻す写しは、入られた日より前の物(`daily.N` か `weekly.N`)にします。控えの機械は deb2 から届かないので、写しは
-  消されていません。
-* 秘密の値を全部作り直します。DKIM の鍵と利用者のパスワードのほかに、受け口の合言葉(Worker と deb2 の両方)、
-  Cloudflare の API トークン(Cloudflare で古い物を取り消す)、証明書(certbot で取り直す)。
-* Cloudflare の DNS の記録が書き替えられていないかを、5 の `dig` で見ます。
+* 戻すバックアップは、侵入された日より前の物(`daily.N` か `weekly.N`)にします。deb2 からバックアップ機には接続できないので、
+  バックアップは消されていません。
+* 秘密の値を全部作り直します。DKIM の鍵とユーザーのパスワードのほかに、`mail-inbound` のトークン(Worker と deb2 の両方)、
+  Cloudflare の API トークン(Cloudflare で古い物を無効にする)、証明書(certbot で取り直す)。
+* Cloudflare の DNS レコードが書き替えられていないかを、5 の `dig` で見ます。
 
 == 8. 家の外から読む(993 と 465 を開ける)
 
-読む口(993)と送る口(465)を、外に開けます。開ける前に、利用者のパスワードが、4 の `mail-user` で
+受信(993)と送信(465)のポートを、外に開けます。開ける前に、ユーザーのパスワードが、4 の `mail-user` で
 作った物かを確かめます。覚えやすい言葉なら、`sudo mail-user passwd <アドレス>` で作り直します。
 
 === 8.1 ルーター
 
-家のルーターで、外から来る 993 と 465 を deb2 に向けます。RTX830 では、今の NAT の番号に静的な IP マスカレードを
-足し、外から入る向きの `ip filter` に、通す行を足します。
+家のルーターで、外から来る 993 と 465 を deb2 に転送します。RTX830 では、今の NAT の番号に静的 IP マスカレードを
+足し、外から入る方向の `ip filter` に、通す行を足します。
 
 ----
-ip filter <空いている番号 1> pass * <deb2 の番地> tcp * 993
-ip filter <空いている番号 2> pass * <deb2 の番地> tcp * 465
-nat descriptor masquerade static <NAT の番号> <空いている番号 3> <deb2 の番地> tcp 993
-nat descriptor masquerade static <NAT の番号> <空いている番号 4> <deb2 の番地> tcp 465
+ip filter <空いている番号 1> pass * <deb2 の IP アドレス> tcp * 993
+ip filter <空いている番号 2> pass * <deb2 の IP アドレス> tcp * 465
+nat descriptor masquerade static <NAT の番号> <空いている番号 3> <deb2 の IP アドレス> tcp 993
+nat descriptor masquerade static <NAT の番号> <空いている番号 4> <deb2 の IP アドレス> tcp 465
 ----
 
-足したフィルターの番号を、外の口の `secure filter in` の並びの、家の網の番地を名乗る物を捨てる行(初めの設定の `200003`)の後ろに
-入れます。フィルターは並べた順に当て、初めに合った物で決まるので、先頭に入れると、家の番地を名乗った物も通ります。PPPoE でつないでいれば、`pp select <番号>` の
+足したフィルターの番号を、WAN 側のインターフェースの `secure filter in` の並びの、家の LAN の IP アドレスを送信元に偽った
+パケットを捨てる行(初期設定の `200003`)の後ろに入れます。フィルターは並べた順に照合し、最初に一致した物で決まるので、
+先頭に入れると、送信元を家の IP アドレスに偽ったパケットも通ります。PPPoE でつないでいれば、`pp select <番号>` の
 中の `ip pp secure filter in` です。このコマンドは並びを丸ごと置き替えるので、今の番号を全部付けて、行ごと打ち直します。
 
 出典: ヤマハ「静的 IP マスカレードエントリの設定」 https://www.rtpro.yamaha.co.jp/RT/manual/rt-common/nat/nat_descriptor_masquerade_static.html (RTX830 で使える。2026-12-07 に確かめた)
@@ -207,9 +209,9 @@ sudo ufw allow 465/tcp
 
 === 8.3 公開の DNS
 
-Cloudflare の DNS に、`mail` の A の記録を、家の固定の番地で足します。雲は灰色(DNS のみ)にします。
+Cloudflare の DNS に、`mail` の A レコードを、家の固定 IP アドレスで足します。プロキシは切ります(DNS のみ)。
 
 === 8.4 確かめる
 
-スマートフォンの Wi-Fi を切り、モバイル通信だけで、受信の箱を読み直し、Gmail へ 1 通送り、Gmail から 1 通届くことを
-見ます。メールのアプリの設定は、今のまま(`mail.aiseed.dev`、993 と 465)で替えません。
+スマートフォンの Wi-Fi を切り、モバイル通信だけで、受信トレイを更新し、Gmail へ 1 通送り、Gmail から 1 通届くことを
+確かめます。メールアプリの設定は、今のまま(`mail.aiseed.dev`、993 と 465)で替えません。

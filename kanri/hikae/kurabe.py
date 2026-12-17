@@ -65,7 +65,7 @@ def main():
                            text=True, errors="replace")
         if r.returncode not in (0, 24):
             bad += 1
-            print(f"NG {src}: 比べられません(rsync {r.returncode}) {r.stdout.strip()[-300:]}")
+            print(f"NG {src}: 照合できません(rsync {r.returncode}) {r.stdout.strip()[-300:]}")
             continue
         wrong, missing, later, gone = [], [], 0, set()
         lines = [(line.split("|", 2) + ["", ""])[:3] for line in r.stdout.splitlines()]
@@ -85,16 +85,16 @@ def main():
                 missing.append(name)
         if not has_files(os.path.join(snap, dst)):
             bad += 1
-            print(f"NG {src}: 控えが空です")
+            print(f"NG {src}: バックアップが空です")
         elif wrong or missing:
             bad += 1
             if missing:
-                print(f"NG {src}: 控えに無い、控えより古いファイル {len(missing)}: {', '.join(missing[:20])}")
+                print(f"NG {src}: バックアップに無いか、バックアップのほうが古いファイル {len(missing)}: {', '.join(missing[:20])}")
             if wrong:
-                print(f"NG {src}: 控えが元と違うファイル {len(wrong)}: {', '.join(wrong[:20])}")
+                print(f"NG {src}: バックアップと元で内容が違うファイル {len(wrong)}: {', '.join(wrong[:20])}")
         else:
-            print(f"OK {src}(控えの後に替わった物 {later})")
-    print(f"daily.0({since})と元を比べました。{'NG ' + str(bad) if bad else 'すべて合っています'}")
+            print(f"OK {src}(バックアップの後に変更された物 {later})")
+    print(f"daily.0({since})と元を照合しました。{'NG ' + str(bad) if bad else 'すべて一致しています'}")
     return 1 if bad else 0
 
 

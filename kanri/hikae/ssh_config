@@ -1,4 +1,4 @@
-# 控えの機械の /etc/hikae/ssh_config。utsusu.txt から tsukuru.py が作る。手で直さない
+# バックアップ機の /etc/hikae/ssh_config。utsusu.txt から tsukuru.py が作る。手で直さない
 
 Host hikae-deb2-var-vmail
     HostName 192.168.100.3

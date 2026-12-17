@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests for mail-user (add, re-key and stop mail accounts).
+"""Tests for mail-user (add, re-key and remove mail accounts).
 
     python3 kanri/mail/test_mail_user.py
 """
@@ -84,7 +84,7 @@ class Test(unittest.TestCase):
     def test_add_refuses_an_existing_account(self):
         code, _, err = self.main("add", "yuki@aiseed.dev")
         self.assertEqual(code, 1)
-        self.assertIn("もう在ります", err)
+        self.assertIn("もうあります", err)
         self.assertEqual(self.lines(R.USERS), [OLD])
 
     def test_bad_addresses_are_refused(self):

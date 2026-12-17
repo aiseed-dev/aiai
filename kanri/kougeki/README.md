@@ -5,9 +5,9 @@
 
 ## 流れの中で作った物
 
-| 段 | できた物 |
+| ステップ | できた物 |
 |---|---|
-| アプリの決まり | [SKILL.md](SKILL.md) |
+| アプリのルール | [SKILL.md](SKILL.md) |
 | 2 今あるアプリを探す | [chousa/](chousa/)(似た仕組みを Gemini が Google 検索で調べた結果) |
 | 5 今あるアプリの課題を集める | [references/kougeki-analysis.adoc](references/kougeki-analysis.adoc) |
 | 6 設計書とマニュアルを作る | [docs/design.adoc](docs/design.adoc)、[docs/manual.adoc](docs/manual.adoc)、[docs/kakunin.adoc](docs/kakunin.adoc) |

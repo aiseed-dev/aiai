@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Adds, re-keys and stops the mail accounts of aiseed.dev on deb2.
+"""Adds, re-keys and removes the mail accounts of aiseed.dev on deb2.
 
     sudo mail-user add taro@aiseed.dev       add the account; prints its new password once
     sudo mail-user passwd taro@aiseed.dev    make a new password; prints it once
-    sudo mail-user remove taro@aiseed.dev    stop the account and cut its open connections
+    sudo mail-user remove taro@aiseed.dev    remove the account and cut its open connections
     sudo mail-user list                      list the accounts
 
 An account is one line in /etc/dovecot/users (to read mail) and one in /etc/postfix/sender_login
@@ -36,13 +36,13 @@ class Error(Exception):
 def run(args, given=None):
     done = subprocess.run(args, input=given, capture_output=True, text=True)
     if done.returncode != 0:
-        raise Error(f"{os.path.basename(args[0])} が誤りを返しました: {done.stderr.strip()}")
+        raise Error(f"{os.path.basename(args[0])} がエラーを返しました: {done.stderr.strip()}")
     return done.stdout
 
 
 def check(address):
     if not ADDRESS.fullmatch(address) or ".." in address:
-        raise Error(f"アドレスの形が違います: {address!r}(小さい英字と数字と . _ - で、@{DOMAIN})")
+        raise Error(f"アドレスの形式が違います: {address!r}(小文字の英字、数字、. _ - で、@{DOMAIN})")
     return address
 
 
@@ -81,13 +81,13 @@ def new_password():
     password = secrets.token_urlsafe(18)
     hashed = run([DOVEADM, "pw", "-s", "ARGON2ID"], f"{password}\n{password}\n").strip().splitlines()[-1]
     if not hashed.startswith("{ARGON2ID}") or ":" in hashed:
-        raise Error("doveadm pw の答えが思った形ではありません")
+        raise Error("doveadm pw の出力が想定した形式ではありません")
     return password, hashed
 
 
 def add(address):
     if address in accounts():
-        raise Error(f"{address} はもう在ります。パスワードを替えるときは passwd です")
+        raise Error(f"{address} はもうあります。パスワードを再発行するときは passwd です")
     password, hashed = new_password()
     write(USERS, read(USERS) + [f"{address}:{hashed}::::::"])
     lines = [l for l in read(SENDER) if sender(l) != address]
@@ -131,15 +131,15 @@ def main(argv):
             fcntl.flock(lock, fcntl.LOCK_EX)
             if what == "remove":
                 remove(address)
-                print(f"{address} を止めました。箱(/var/vmail)は消していません。")
+                print(f"{address} を削除しました。メールボックス(/var/vmail)は消していません。")
                 return 0
             password = add(address) if what == "add" else passwd(address)
     except (Error, OSError) as e:
-        print(f"できませんでした: {e}", file=sys.stderr)
+        print(f"エラー: {e}", file=sys.stderr)
         return 1
-    print(f"{address} {'を作りました' if what == 'add' else 'のパスワードを替えました'}。")
+    print(f"{address} {'を作成しました' if what == 'add' else 'のパスワードを再発行しました'}。")
     print(f"パスワード: {password}")
-    print("このパスワードは、ここに 1 度だけ出ます。iPhone か Mac の「パスワード」アプリに控えてください。")
+    print("このパスワードは、ここに 1 度だけ表示されます。iPhone か Mac の「パスワード」アプリに保存してください。")
     return 0
 
 

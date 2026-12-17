@@ -25,7 +25,7 @@ authorized_submit_users = root
 
 # The name we give when sending: the reverse name of the home's fixed address
 # (forward and reverse lookups must agree).
-smtp_helo_name = <家の固定の番地の逆引きの名前>
+smtp_helo_name = <家の固定 IP アドレスの逆引きの名前>
 smtp_tls_security_level = may
 smtp_tls_loglevel = 1
 

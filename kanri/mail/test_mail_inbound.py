@@ -141,7 +141,7 @@ class OrdinaryParts(unittest.TestCase):
         for name in ("=?UTF-8?Q?a.bat=00.txt?=", "a.bat:.txt", "=?UTF-8?Q?a.bat=0A.txt?=", "a/b.txt", "a\\b.txt",
                      "=?UTF-8?B?" + base64.b64encode("a\u202etxt.exe.txt".encode()).decode() + "?="):
             part = f'Content-Type: text/plain; name="{name}"\r\n\r\nhello'.encode()
-            self.assertEqual(M.refused_attachment(raw_mail(part)), "名前に使えない文字がある", name)
+            self.assertEqual(M.refused_attachment(raw_mail(part)), "ファイル名に使えない文字がある", name)
 
     def test_very_long_names_are_quick(self):
         many = " ".join(["=?UTF-8?B?44GC?="] * 20000) + ".pdf"
@@ -194,11 +194,11 @@ class Refused(unittest.TestCase):
         self.assertEqual(check(mail(("a.html. ", b"x"))), M.NOT_ALLOWED)
 
     def test_name_and_first_bytes_must_agree(self):
-        self.assertEqual(check(mail(("a.pdf", b"MZ\x90\x00"))), "名前と中身が合わない")
-        self.assertEqual(check(mail(("a.docx", b"x" + office()))), "名前と中身が合わない")
+        self.assertEqual(check(mail(("a.pdf", b"MZ\x90\x00"))), "拡張子と中身が合わない")
+        self.assertEqual(check(mail(("a.docx", b"x" + office()))), "拡張子と中身が合わない")
 
     def test_text_must_be_text(self):
-        self.assertEqual(check(mail(("a.txt", b"MZ\x00\x00"))), "中身が文字でない")
+        self.assertEqual(check(mail(("a.txt", b"MZ\x00\x00"))), "中身がテキストでない")
 
     def test_attached_page_without_name_refused(self):
         m = mail()
@@ -223,7 +223,7 @@ class Office(unittest.TestCase):
             rels = EXT % kind
             for r in (rels, rels.replace(b'"', b"'"), rels.replace(b"<Relationship ", b"<Relationship\n")):
                 self.assertEqual(check(mail(("a.docx", office(("word/_rels/settings.xml.rels", r))))),
-                                 "外から読み込む Office", r)
+                                 "外部のファイルを読み込む Office", r)
 
     def test_embedded_object_refused(self):
         self.assertEqual(check(mail(("a.docx", office(("word/embeddings/oleObject1.bin", b"x"))))), M.NOT_ALLOWED)
@@ -231,10 +231,10 @@ class Office(unittest.TestCase):
     def test_only_hyperlinks_may_point_outside(self):
         for kind in (b"image", b"externalLinkPath", b"anythingNew"):
             self.assertEqual(check(mail(("a.docx", office(("word/_rels/document.xml.rels", EXT % kind))))),
-                             "外から読み込む Office", kind)
+                             "外部のファイルを読み込む Office", kind)
         self.assertEqual(check(mail(("a.docx", office(("word/_rels/settings.xml.rels",
                                                          EXT.replace(b'"External"', b'"&#69;xternal"') % b"attachedTemplate"))))),
-                         "外から読み込む Office")  # a character reference reads as Word reads it
+                         "外部のファイルを読み込む Office")  # a character reference reads as Word reads it
 
     def test_outside_only_on_another_machine_is_refused(self):
         def rels(target, kind=b"attachedTemplate"):
@@ -242,24 +242,24 @@ class Office(unittest.TestCase):
                                                  (EXT % kind).replace(b"http://example.com/t", target))))))
         for t in (b"https://example.com/t.dotm", b"\\\\host\\share\\t.dotm", b"//host/t", b"file://host/t.dotm",
                   b"file:////host/share/t.dotm", b"smb://host/t"):
-            self.assertEqual(rels(t), "外から読み込む Office", t)
+            self.assertEqual(rels(t), "外部のファイルを読み込む Office", t)
         for t in (b"file:///C:\\Users\\a\\Normal.dotm", b"C:\\Users\\a\\Normal.dotm", b"other.xlsx", b"../b/other.xlsx"):
             self.assertIsNone(rels(t), t)
         self.assertIsNone(rels(b"other.xlsx", b"externalLinkPath"))
-        self.assertEqual(rels(b"&#104;ttps://example.com/t.dotm"), "外から読み込む Office")  # read as Word reads it
+        self.assertEqual(rels(b"&#104;ttps://example.com/t.dotm"), "外部のファイルを読み込む Office")  # read as Word reads it
 
     def test_objects_that_run_are_refused_wherever_kept(self):
         inside = (b'<Relationships><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
                   b'relationships/oleObject" Target="media/image2.bin"/></Relationships>')
         for r in (inside, EXT % b"oleObject"):
             self.assertEqual(check(mail(("a.docx", office(("word/_rels/document.xml.rels", r))))),
-                             "埋め込んだプログラムのある Office")
+                             "OLE オブジェクトを埋め込んだ Office")
 
     def test_rels_must_be_plain_utf8(self):
         rels = (EXT % b"attachedTemplate").decode()
         for data in (rels.encode("utf-16"), rels.encode("utf-16-le"), b"<Relationships>\xff</Relationships>"):
             self.assertEqual(check(mail(("a.docx", office(("word/_rels/settings.xml.rels", data))))),
-                             "外から読み込む Office")
+                             "外部のファイルを読み込む Office")
 
     def test_embedded_workbook_passes(self):
         self.assertIsNone(check(mail(("a.pptx", office(("ppt/embeddings/Book1.xlsx", office()))))))
@@ -285,7 +285,7 @@ class Office(unittest.TestCase):
             self.assertEqual(check(mail(("a.docx", office(("word/_rels/settings.xml.rels", r))))), M.OUTSIDE, r)
         r = (b'<Relationships><Relationship Id="r1 type=\'x/oleObject\'" Type="http://schemas.openxmlformats.org/'
              b'officeDocument/2006/relationships/oleObject" Target="embeddings/a.bin"/></Relationships>')
-        self.assertEqual(check(mail(("a.docx", office(("word/_rels/document.xml.rels", r))))), "埋め込んだプログラムのある Office")
+        self.assertEqual(check(mail(("a.docx", office(("word/_rels/document.xml.rels", r))))), "OLE オブジェクトを埋め込んだ Office")
 
 
 class Zips(unittest.TestCase):
@@ -293,13 +293,13 @@ class Zips(unittest.TestCase):
         self.assertEqual(check(mail(("a.zip", zipped(("dir/setup.exe", b"MZ"))))), M.NOT_ALLOWED)
 
     def test_wrong_first_bytes_in_zip_refused(self):
-        self.assertEqual(check(mail(("a.zip", zipped(("a.pdf", b"MZ"))))), "名前と中身が合わない")
+        self.assertEqual(check(mail(("a.zip", zipped(("a.pdf", b"MZ"))))), "拡張子と中身が合わない")
 
     def test_password_zip_refused(self):
         self.assertEqual(check(mail(("a.zip", zipped(("a.pdf", PDF), encrypted=True)))), "パスワード付きの zip")
 
     def test_broken_zip_refused(self):
-        self.assertEqual(check(mail(("a.zip", b"PK\x03\x04broken"))), "読めない zip")
+        self.assertEqual(check(mail(("a.zip", b"PK\x03\x04broken"))), "展開できない zip")
 
     def test_broken_packed_data_refused(self):
         b = io.BytesIO()
@@ -307,22 +307,22 @@ class Zips(unittest.TestCase):
             z.writestr("a.txt", b"hello " * 100)
         data = bytearray(b.getvalue())
         data[35] = 0xFF  # the first byte of a.txt's packed data: a block type that does not exist
-        self.assertEqual(check(mail(("a.zip", bytes(data)))), "読めない zip")
+        self.assertEqual(check(mail(("a.zip", bytes(data)))), "展開できない zip")
 
     def test_data_before_or_after_refused(self):
         z = zipped(("a.pdf", PDF))
-        self.assertEqual(check(mail(("a.zip", zipped(("a.txt", b"x")) + z))), "読めない zip")
-        self.assertEqual(check(mail(("a.zip", z + b"x"))), "読めない zip")
+        self.assertEqual(check(mail(("a.zip", zipped(("a.txt", b"x")) + z))), "展開できない zip")
+        self.assertEqual(check(mail(("a.zip", z + b"x"))), "展開できない zip")
 
     def test_too_deep_refused(self):
         z = zipped(("a.txt", b"x"))
         for _ in range(3):
             z = zipped(("n.zip", z))
-        self.assertEqual(check(mail(("a.zip", z))), "zip の中の zip が深すぎる")
+        self.assertEqual(check(mail(("a.zip", z))), "zip の入れ子が深すぎる")
 
     def test_too_many_files_refused(self):
         many = zipped(*((f"{i}.txt", b"") for i in range(1001)))
-        self.assertEqual(check(mail(("a.zip", many))), "中のファイルが多すぎる zip")
+        self.assertEqual(check(mail(("a.zip", many))), "ファイル数が多すぎる zip")
 
 
 class TwoReadings(unittest.TestCase):
@@ -331,15 +331,15 @@ class TwoReadings(unittest.TestCase):
     def test_two_encodings(self):
         part = (b'Content-Type: application/pdf; name="a.pdf"\r\nContent-Disposition: attachment; filename="a.pdf"\r\n'
                 b"Content-Transfer-Encoding: 7bit\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0=")
-        self.assertEqual(M.refused_attachment(raw_mail(part)), "読み方が 2 通りある")
+        self.assertEqual(M.refused_attachment(raw_mail(part)), "解釈が 2 通りできる")
 
     def test_names_differ(self):
         part = (b'Content-Type: text/plain; name="a.js"\r\nContent-Disposition: attachment; filename="a.txt"\r\n\r\nx')
-        self.assertEqual(M.refused_attachment(raw_mail(part)), "読み方が 2 通りある")
+        self.assertEqual(M.refused_attachment(raw_mail(part)), "解釈が 2 通りできる")
 
     def test_encoded_attached_mail(self):
         part = b"Content-Type: message/rfc822\r\nContent-Transfer-Encoding: base64\r\n\r\nRnJvbTogYUBiCgp4"
-        self.assertEqual(M.refused_attachment(raw_mail(part)), "読み方が 2 通りある")
+        self.assertEqual(M.refused_attachment(raw_mail(part)), "解釈が 2 通りできる")
 
     def test_attached_mail_is_looked_into(self):
         outer = mail()
@@ -350,28 +350,28 @@ class TwoReadings(unittest.TestCase):
         for cd in (b"attachment; filename=\"a.txt\"; filename*=utf-8''a.bat",
                    b'attachment; filename="a.txt"; filename="a.bat"'):
             part = b"Content-Type: application/octet-stream\r\nContent-Disposition: " + cd + b"\r\n\r\nx"
-            self.assertEqual(M.refused_attachment(raw_mail(part)), "読み方が 2 通りある", cd)
+            self.assertEqual(M.refused_attachment(raw_mail(part)), "解釈が 2 通りできる", cd)
         part = b"Content-Type: text/plain\r\nContent-Disposition: attachment; filename*0=\"a\"; filename*1=\".txt\"\r\n\r\nx"
         self.assertIsNone(M.refused_attachment(raw_mail(part)))  # one name written in two pieces
 
     def test_two_boundaries(self):
         raw = (b'From: a@example.com\r\nContent-Type: multipart/mixed; boundary="AA"; boundary="BB"\r\n\r\n'
                b"--AA\r\nContent-Type: text/plain\r\n\r\nhello\r\n--AA--\r\n")
-        self.assertEqual(M.refused_attachment(raw), "読み方が 2 通りある")
+        self.assertEqual(M.refused_attachment(raw), "解釈が 2 通りできる")
 
     def test_headers_read_in_another_way(self):
         tail = b'Content-Type: multipart/mixed; boundary="B"\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\nx\r\n--B--\r\n'
         for head in (b"From: a@example.com\r\nContent-Type : text/plain\r\n",   # a space before the colon
                      b"From: a@example.com\r\nX-A: b\r\r\n",                    # a CR alone
                      b"From: a@example.com\r\nX-A: b\n\x0c"):                     # a form feed
-            self.assertEqual(M.refused_attachment(head + tail), "読み方が 2 通りある", head)
+            self.assertEqual(M.refused_attachment(head + tail), "解釈が 2 通りできる", head)
         for c in (b"\x0b", b"\x0c", b"\x1c"):  # in the text they change nothing: a printed page break and the like
             raw = b"From: a@example.com\r\nContent-Type: text/plain\r\n\r\nhello" + c + b"page 2\r\n"
             self.assertIsNone(M.refused_attachment(raw), c)
 
     def test_file_written_into_the_text(self):
         raw = b"From: a@example.com\r\nContent-Type: text/plain\r\n\r\nhello\r\nbegin 644 a.exe\r\nM...\r\nend\r\n"
-        self.assertEqual(M.refused_attachment(raw), "読み方が 2 通りある")
+        self.assertEqual(M.refused_attachment(raw), "解釈が 2 通りできる")
         raw = b"From: a@example.com\r\nContent-Type: text/plain\r\n\r\nWe begin 644 rows\r\n"
         self.assertIsNone(M.refused_attachment(raw))
 

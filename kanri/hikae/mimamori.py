@@ -49,15 +49,15 @@ UNITS = ("hikae-daily", "hikae-weekly", "hikae-monthly", "hikae-kurabe")
 MANUAL = "aiai の kanri/hikae/docs/manual.adoc の 2"
 # what each job is, in the words of the person who reads the mail
 NAMES = {
-    "hikae-daily": "毎晩の写し",
-    "hikae-weekly": "週の写し(日曜)",
-    "hikae-monthly": "月の写し(1 日)",
-    "hikae-kurabe": "写しと元の突き合わせ(月の最初の日曜)",
+    "hikae-daily": "毎晩のバックアップ",
+    "hikae-weekly": "週のバックアップ(日曜)",
+    "hikae-monthly": "月のバックアップ(1 日)",
+    "hikae-kurabe": "バックアップと元の照合(月の最初の日曜)",
 }
 RESULTS = {
-    "success": "できました",
-    "timeout": "時間内に終わりませんでした",
-    "signal": "途中で止められました",
+    "success": "成功しました",
+    "timeout": "タイムアウトしました",
+    "signal": "途中で停止されました",
 }
 
 
@@ -66,7 +66,7 @@ def name(unit):
 
 
 def kekka(result):
-    return RESULTS.get(result, "うまくいきませんでした")
+    return RESULTS.get(result, "失敗しました")
 
 
 def line(w, u, r):
@@ -77,7 +77,7 @@ def now():
     return dt.datetime.now().astimezone().replace(microsecond=0)
 
 
-def mail(subject, body, prefix="控え: "):
+def mail(subject, body, prefix="バックアップ: "):
     with open(ATE, encoding="utf-8") as f:
         ate = f.read().strip()
     msg = EmailMessage()
@@ -122,7 +122,7 @@ def uketoru():
     m = SUBJECT.match(first.strip())
     if not m:
         write_row(now(), "unknown", "bad-report")
-        mail("読めない報告が来ました", "控えの機械から、形の違う報告が来ました。\n\n" + data[:2000])
+        mail("解析できない通知が来ました", "バックアップ機から、形式の違う通知が来ました。\n\n" + data[:2000])
         return 0
     unit, result = m.group(1), m.group(2)
     t = now()
@@ -130,9 +130,9 @@ def uketoru():
     if unit in UNITS:
         write_file(f"{DIR}/{unit}.txt", f"{t.isoformat()}\n{data}")
     if result != "success":
-        mail(f"{name(unit)}が、うまくいきませんでした",
-             f"控えの機械の「{name(unit)}」が、{kekka(result)}。\n"
-             f"直し方は {MANUAL} にあります。下は、控えの機械の記録です。\n\n"
+        mail(f"{name(unit)}が失敗しました",
+             f"バックアップ機の「{name(unit)}」が、{kekka(result)}。\n"
+             f"対処の方法は {MANUAL} にあります。下は、バックアップ機のログです。\n\n"
              f"{first.strip()}\n{body}\n")
     return 0
 
@@ -149,21 +149,21 @@ def backup_part(t, rows):
     first = [w for w, u, r in rows if u == "hikae-daily"]
     kurabe = [w for w, u, r in rows if u == "hikae-kurabe" and r == "success"]
 
-    out = ["■ 控え(メールの箱とファイルの共有を、控えの機械が毎晩 3 時に写します)"]
+    out = ["■ バックアップ(メールボックスと共有ファイルを、バックアップ機が毎晩 3 時にバックアップします)"]
     days = "、".join(f"{w:%m-%d}" for w in done)
-    out.append(f"毎晩の写し: {len(done)} 回できました" + (f"({days})。" if done else "。"))
+    out.append(f"毎晩のバックアップ: {len(done)} 回成功しました" + (f"({days})。" if done else "。"))
     if first and first[0] > start:
-        out.append(f"写し始めたのは {first[0]:%m-%d} です。それより前の夜は数えていません。")
+        out.append(f"バックアップを始めたのは {first[0]:%m-%d} です。それより前の夜は数えていません。")
     if bad:
-        out.append("うまくいかなかった仕事:")
+        out.append("失敗したジョブ:")
         out += ["  " + line(w, u, r) for w, u, r in bad]
-        out.append(f"直し方は {MANUAL} にあります。")
+        out.append(f"対処の方法は {MANUAL} にあります。")
     if kurabe:
-        out.append(f"写しと元の突き合わせ: 最後は {kurabe[-1]:%m-%d} で、合っていました。")
+        out.append(f"バックアップと元の照合: 最後は {kurabe[-1]:%m-%d} で、一致していました。")
         if t - kurabe[-1] > dt.timedelta(days=35):
-            out.append("35 日より前なので、突き合わせが動いているかを見てください。")
+            out.append("35 日より前なので、照合が動いているかを確かめてください。")
     else:
-        out.append("写しと元の突き合わせ: まだ一度もしていません(月の最初の日曜にします)。")
+        out.append("バックアップと元の照合: まだ一度もしていません(月の最初の日曜にします)。")
     return len(done), len(bad), out
 
 
@@ -229,7 +229,7 @@ def logins(since):
             g = SSH_OK.search(m)
             if g:
                 k = "sftp" if g[1] in sftp else "ssh"
-                who = "root(控えの機械が写しに来る)" if g[1] == "root" else g[1]
+                who = "root(バックアップ機がバックアップを取りに来る)" if g[1] == "root" else g[1]
                 n[k][who] += 1
                 ok[k][who].add(g[2])
             elif SSH_NG.search(m):
@@ -258,14 +258,14 @@ def logins(since):
         elif unit == "mail-inbound.service":
             if m.startswith("渡した"):
                 mails["in"] += 1
-            elif m.startswith("添付を断った: "):
+            elif m.startswith(("添付ファイルを拒否: ", "添付を断った: ")):
                 mails["refused"] += 1
                 why["refused"][refusal(m.split(": ", 1)[1])] += 1
             elif m.startswith("疑わしい: "):
                 why["utagai"][m.split(": ", 1)[1]] += 1
-            elif "宛先を断った" in m:
+            elif "宛先を拒否した" in m or "宛先を断った" in m:
                 mails["no-one"] += 1
-            elif m.startswith("受け口の中の誤り") or m.startswith("同時の数の上限"):
+            elif m.startswith(("mail-inbound の内部エラー", "同時処理数の上限", "受け口の中の誤り", "同時の数の上限")):
                 mails["error"] += 1
     return ok, n, ng, mails, why
 
@@ -282,39 +282,39 @@ def refusal(text):
 
 def where(ips):
     out = sum(1 for ip in ips if ip and not inside(ip))
-    return f"家の外の {out} か所から" if out else "家の中だけから"
+    return f"家の外の {out} か所の IP アドレスから" if out else "家の LAN からだけ"
 
 
 def access_part(t):
     since = t - dt.timedelta(days=7)
     ok, n, ng, mails, why = logins(since)
-    out = ["■ 入れた人(パスワードや鍵が合って、入った回数)"]
-    names = (("imap", "メールを読む"), ("smtp", "メールを送る"), ("sftp", "ファイルの共有(SFTP)"), ("ssh", "管理の SSH"))
+    out = ["■ ログインに成功したユーザー(回数)"]
+    names = (("imap", "メールの受信(IMAP)"), ("smtp", "メールの送信(SMTP)"), ("sftp", "ファイル共有(SFTP)"), ("ssh", "管理用の SSH"))
     look = []
     for k, label in names:
         if not n[k]:
-            out.append(f"{label}: だれも入っていません。")
+            out.append(f"{label}: ログインはありません。")
             continue
         out.append(f"{label}: " + "、".join(f"{u} {c} 回({where(ok[k][u])})" for u, c in n[k].most_common()))
         if k == "ssh":
             look += [u for u in n[k] if any(ip and not inside(ip) for ip in ok[k][u])]
     if look:
-        out.append("目を向けること: 家の外から管理の SSH に入った人がいます(" + "、".join(look) + ")。"
-                   "家の外からは入れない決まりなので、本人の作業か確かめてください。")
-    out += ["", "■ 入れなかった試し(パスワードや鍵が合わず、断った回数)",
-            f"メール: {ng['mail'][0]:,} 回({len(ng['mail'][1]):,} か所から)",
-            f"SSH と SFTP: {ng['ssh'][0]:,} 回({len(ng['ssh'][1]):,} か所から)",
-            "", "■ メールの出入り",
-            f"受けたメール: {mails['in']:,} 通(添付で断った {mails['refused']:,} 通、宛先が無くて断った {mails['no-one']:,} 通)、"
-            f"外に出したメール: {mails['sent']:,} 通"]
+        out.append("要確認: 家の外から管理用の SSH にログインしたユーザーがいます(" + "、".join(look) + ")。"
+                   "家の外からはログインできない設定なので、本人の作業か確かめてください。")
+    out += ["", "■ ログインの失敗(パスワードや鍵が違い、拒否した回数)",
+            f"メール: {ng['mail'][0]:,} 回({len(ng['mail'][1]):,} 個の IP アドレスから)",
+            f"SSH と SFTP: {ng['ssh'][0]:,} 回({len(ng['ssh'][1]):,} 個の IP アドレスから)",
+            "", "■ メールの送受信",
+            f"受信したメール: {mails['in']:,} 通(添付ファイルで拒否 {mails['refused']:,} 通、宛先が無くて拒否 {mails['no-one']:,} 通)、"
+            f"送信したメール: {mails['sent']:,} 通"]
     # what the receiver refused and marked, so the kinds it lets in can be judged from the mail that comes
-    for k, label in (("refused", "添付で断った理由"), ("utagai", "「疑わしい」に入れた理由")):
+    for k, label in (("refused", "添付ファイルで拒否した理由"), ("utagai", "「疑わしい」に入れた理由")):
         if why[k]:
             out.append(f"{label}: " + "、".join(f"{r} {c:,}" for r, c in why[k].most_common(10)))
     if mails["error"]:
-        out.append(f"目を向けること: 受け口が {mails['error']:,} 回、誤りか同時の数の上限で受けられませんでした。"
-                   "Cloudflare が後で送り直させますが、続くなら受け口の記録を見てください。")
-    out += ["", "■ Web(Caddy が記録を書いているサイト。Cloudflare が覚えて返した分は入りません)"]
+        out.append(f"要確認: mail-inbound が {mails['error']:,} 回、エラーか同時処理数の上限で受信できませんでした。"
+                   "送信者のサーバーが後で再送しますが、続くなら mail-inbound のログを見てください。")
+    out += ["", "■ Web(Caddy がアクセスログを書いているサイト。Cloudflare のキャッシュが返した分は入りません)"]
     out += web_part(since)
     return ng["mail"][0] + ng["ssh"][0], look, out
 
@@ -364,27 +364,27 @@ def web_part(since):
         elif status == 200 and req.get("method") == "GET" and page(uri):
             h["page"][uri.split("?", 1)[0]] += 1
     if not hosts:
-        return ["(この 7 日の記録がありません)"]
+        return ["(この 7 日のログがありません)"]
     out = []
     for host, h in sorted(hosts.items(), key=lambda x: -x[1]["n"]):
-        out.append(f"{host or '(名前なし)'}: 要求 {h['n']:,}、読まれたページ {sum(h['page'].values()):,}、"
-                   f"見つからない {h['404']:,}、穴を探す要求 {h['probe']:,}、サーバーの誤り {h['5xx']:,}")
+        out.append(f"{host or '(ホスト名なし)'}: リクエスト {h['n']:,}、読まれたページ {sum(h['page'].values()):,}、"
+                   f"404 {h['404']:,}、脆弱性を探すリクエスト {h['probe']:,}、サーバーエラー {h['5xx']:,}")
         top = h["page"].most_common(5)
         if top:
             out.append("  よく読まれたページ: " + "、".join(f"{u} {c:,}" for u, c in top))
         if h["5xx"]:
-            out.append("  目を向けること: サーバーの誤り(5xx)が出ています。そのサイトの記録を見てください。")
+            out.append("  要確認: サーバーエラー(5xx)が出ています。そのサイトのログを見てください。")
     return out
 
 
 def week_report(t, rows):
     done, bad, backup = backup_part(t, rows)
     tries, look, access = access_part(t)
-    subject = f"この 1 週間: 写し {done} 回、入れなかった試し {tries:,} 回"
+    subject = f"この 1 週間: バックアップ {done} 回、ログインの失敗 {tries:,} 回"
     if bad or look:
-        subject += "(目を向けることがあります)"
+        subject += "(要確認の項目があります)"
     head = [f"deb2 の {t - dt.timedelta(days=7):%m-%d} から {t:%m-%d} までの報告です。", ""]
-    tail = ["", "このメールは毎週月曜の朝に届きます。届かない週は、deb2 の見張り(hikae-mimamori)が止まっています。"]
+    tail = ["", "このメールは毎週月曜の朝に届きます。届かない週は、deb2 の監視(hikae-mimamori)が止まっています。"]
     return subject, "\n".join(head + access + [""] + backup + tail) + "\n"
 
 
@@ -397,17 +397,17 @@ def miru():
     write_row(t, "hikae-mimamori", "ok" if good else "alert")
     if good:
         seen = "\n".join(line(w, u, r) for w, u, r in last if u in NAMES)
-        mail("昨夜の写しができました",
-             f"{since:%m-%d %H:%M} からあとの知らせ:\n{seen}\n\n"
-             "このメールは、写せた朝も写せなかった朝も、毎朝 5 時に届きます。"
-             "届かない朝は、deb2 の見張りかメールが止まっています。\n")
+        mail("昨夜のバックアップは成功しました",
+             f"{since:%m-%d %H:%M} 以降の通知:\n{seen}\n\n"
+             "このメールは、成功した朝も失敗した朝も、毎朝 5 時に届きます。"
+             "届かない朝は、deb2 の監視かメールが止まっています。\n")
     else:
-        seen = "\n".join([line(w, u, r) for w, u, r in rows if u in NAMES][-8:]) or "(知らせがまだ一度もありません)"
-        mail("昨夜の写しがありません",
-             f"{since:%m-%d %H:%M} からあと、控えの機械から「毎晩の写しができました」の知らせが来ていません。\n"
-             "控えの機械が起きなかった、HDD がつながっていない、deb2 に繋がらない、のどれかです。\n"
-             f"直し方は {MANUAL} にあります。\n\n"
-             f"最近の知らせ:\n{seen}\n")
+        seen = "\n".join([line(w, u, r) for w, u, r in rows if u in NAMES][-8:]) or "(通知はまだ一度もありません)"
+        mail("昨夜のバックアップがありません",
+             f"{since:%m-%d %H:%M} 以降、バックアップ機から「毎晩のバックアップが成功しました」の通知が来ていません。\n"
+             "バックアップ機が起動しなかった、HDD が接続されていない、deb2 に接続できない、のどれかです。\n"
+             f"対処の方法は {MANUAL} にあります。\n\n"
+             f"最近の通知:\n{seen}\n")
     if t.weekday() == 0:
         mail(*week_report(t, rows), prefix="deb2: ")
     return 0
@@ -428,7 +428,7 @@ def main():
         err = traceback.format_exc()
         print(err, file=sys.stderr)
         try:
-            mail("見張りが止まりました", f"hikae-mimamori {what} が誤りで止まりました。\n\n{err}")
+            mail("監視が止まりました", f"hikae-mimamori {what} がエラーで止まりました。\n\n{err}")
         except Exception:
             pass
         return 1

@@ -1,7 +1,7 @@
-# メールの控え
+# メールのバックアップ
 
-deb2 のメールの箱とファイルの共有を、控えの機械が夜ごとに Debian の rsnapshot で取りに行き、戻せるようにします。控えの機械は、夜だけ時計の目覚ましで起き、写し終えたら止まります。写せなかった時は、deb2 の見張りがメールで知らせます。
+deb2 のメールボックスとファイルの共有を、バックアップ機が夜ごとに Debian の rsnapshot で取りに行き、復元できるようにします。バックアップ機は、夜だけ RTC の自動起動で起動し、バックアップを終えたら電源を切ります。バックアップできなかった時は、deb2 の監視がメールで通知します。
 
-- [設計書](docs/design.adoc): 形と訳
-- [マニュアル](docs/manual.adoc): 入れる、毎日見る、戻す、設定を替える
-- 写す物は [utsusu.txt](utsusu.txt) に書き、`python3 kanri/hikae/tsukuru.py` で [rsnapshot.conf](rsnapshot.conf) と [ssh_config](ssh_config) を作ります
+- [設計書](docs/design.adoc): 構成と理由
+- [マニュアル](docs/manual.adoc): インストール、毎日の確認、復元、設定の変更
+- バックアップ対象は [utsusu.txt](utsusu.txt) に書き、`python3 kanri/hikae/tsukuru.py` で [rsnapshot.conf](rsnapshot.conf) と [ssh_config](ssh_config) を作ります

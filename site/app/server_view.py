@@ -58,9 +58,9 @@ class ServerView:
     def controls(self):
         where = f"{SERVER} の ~/{REMOTE_DIR}" if SERVER else f"この機械の {LOCAL_DIR}"
         out = [ft.Text("サーバーの攻撃の記録", size=22, weight=ft.FontWeight.BOLD),
-               self.note("サーバーが毎日 0 時 5 分に、その日の SSH のログインの試み、穴を探す HTTP の要求、外に開いている口を数え、"
+               self.note("サーバーが毎日 0 時 5 分に、その日の SSH のログインの試み、脆弱性を探す HTTP リクエスト、外に開いているポートを数え、"
                          f"AI(Gemini)に読ませて所見を付けて記録します(tools/kougeki.py)。記録は {where} にあります。"),
-               ft.Row([ft.FilledButton("サーバーから取り込む" if SERVER else "読み直す", icon=ft.Icons.DOWNLOAD,
+               ft.Row([ft.FilledButton("サーバーから取り込む" if SERVER else "再読み込み", icon=ft.Icons.DOWNLOAD,
                                        on_click=self.fetch, disabled=self.fetching)], spacing=10),
                self.status]
         if not self.records:
@@ -81,8 +81,8 @@ class ServerView:
                 ft.DataCell(ft.Text(str(len(r["ports"]))))],
                 selected=(d == self.picked)))
         return ft.Row([ft.DataTable(columns=[ft.DataColumn(ft.Text("日")), ft.DataColumn(ft.Text("SSH の試み"), numeric=True),
-                                             ft.DataColumn(ft.Text("多い相手")), ft.DataColumn(ft.Text("HTTP の要求"), numeric=True),
-                                             ft.DataColumn(ft.Text("穴を探す要求"), numeric=True), ft.DataColumn(ft.Text("開いている口"), numeric=True)],
+                                             ft.DataColumn(ft.Text("多い接続元")), ft.DataColumn(ft.Text("HTTP リクエスト"), numeric=True),
+                                             ft.DataColumn(ft.Text("脆弱性を探すリクエスト"), numeric=True), ft.DataColumn(ft.Text("開いているポート"), numeric=True)],
                                     rows=rows)], scroll=ft.ScrollMode.AUTO)
 
     def picker(self, d):
@@ -100,18 +100,18 @@ class ServerView:
         r = self.records[self.picked]
         s, h = r["ssh"], r["http"]
         pw = s["settings"].get("passwordauthentication")
-        ssh_lines = [f"失敗したログインの試み: {s['attempts']:,} 回。鍵で入れた回数: {s['accepted']} 回。"]
+        ssh_lines = [f"失敗したログインの試み: {s['attempts']:,} 回。鍵でログインした回数: {s['accepted']} 回。"]
         if pw == "no":
-            ssh_lines.append(ft.Text("パスワードでの認証は切ってあり、鍵だけなので、この試みでは入れません。", color=ft.Colors.PRIMARY))
+            ssh_lines.append(ft.Text("パスワード認証は無効で、鍵認証だけなので、この試みではログインできません。", color=ft.Colors.PRIMARY))
         elif pw == "yes":
-            ssh_lines.append(ft.Text("パスワードでの認証が有効です。鍵だけにすることを勧めます。", color=ft.Colors.ERROR))
+            ssh_lines.append(ft.Text("パスワード認証が有効です。鍵認証だけにすることを勧めます。", color=ft.Colors.ERROR))
         if s["top_ips"]:
-            ssh_lines.append(self.note("多い相手: " + "、".join(f"{ip}({n})" for ip, n in s["top_ips"])))
+            ssh_lines.append(self.note("多い接続元: " + "、".join(f"{ip}({n})" for ip, n in s["top_ips"])))
         if s["top_users"]:
-            ssh_lines.append(self.note("試された名前: " + "、".join(f"{u}({n})" for u, n in s["top_users"])))
-        http_lines = [f"要求: {h['requests']:,} 件。穴を探す要求: {h['probes']:,} 件。"
-                      + ("" if h["source"] == "access log" else "(アクセスログが無いので、失敗した要求だけを数えています)")]
-        for label, key in (("ホストごと", "by_host"), ("探された所", "probe_paths"), ("探してきた相手", "probe_ips"), ("走査の道具の名乗り", "scanners")):
+            ssh_lines.append(self.note("試されたユーザー名: " + "、".join(f"{u}({n})" for u, n in s["top_users"])))
+        http_lines = [f"リクエスト: {h['requests']:,} 件。脆弱性を探すリクエスト: {h['probes']:,} 件。"
+                      + ("" if h["source"] == "access log" else "(アクセスログが無いので、失敗したリクエストだけを数えています)")]
+        for label, key in (("ホストごと", "by_host"), ("探されたパス", "probe_paths"), ("探してきた接続元", "probe_ips"), ("スキャナーの User-Agent", "scanners")):
             if h[key]:
                 http_lines.append(self.note(f"{label}: " + "、".join(f"{k or '(無し)'}({n})" for k, n in h[key])))
         clipboard = ft.Clipboard()
@@ -127,7 +127,7 @@ class ServerView:
             out.append(self.card(f"AI の所見({r['ai']['model']})", [ft.Text(text, selectable=True),
                                                                    self.note("AI は数えた物を読んで書くだけで、サーバーには何も変えません。読んで決めるのは、あなたです。")]))
         return out + [self.card("SSH", ssh_lines), self.card("HTTP", http_lines),
-                      self.card("外に開いている口", [self.note("、".join(f"{local} ({proc})" for local, proc in r["ports"]) or "ありません")])]
+                      self.card("外に開いているポート", [self.note("、".join(f"{local} ({proc})" for local, proc in r["ports"]) or "ありません")])]
 
     # ---- bringing the record over ----------------------------------------------
 

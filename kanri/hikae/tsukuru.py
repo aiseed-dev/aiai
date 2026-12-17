@@ -13,7 +13,7 @@ shows the folder as "/", and the snapshot keeps the old layout (<name><path>).
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HEAD = """# 控えの機械の /etc/rsnapshot.conf。utsusu.txt から tsukuru.py が作る。手で直さない
+HEAD = """# バックアップ機の /etc/rsnapshot.conf。utsusu.txt から tsukuru.py が作る。手で直さない
 config_version	1.2
 snapshot_root	/srv/hikae/rsnapshot/
 no_create_root	1
@@ -40,7 +40,7 @@ def host(name, path):
 
 
 def main():
-    lines, hosts = [HEAD.rstrip("\n")], ["# 控えの機械の /etc/hikae/ssh_config。utsusu.txt から tsukuru.py が作る。手で直さない"]
+    lines, hosts = [HEAD.rstrip("\n")], ["# バックアップ機の /etc/hikae/ssh_config。utsusu.txt から tsukuru.py が作る。手で直さない"]
     keys = []
     with open(os.path.join(HERE, "utsusu.txt"), encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
@@ -49,20 +49,20 @@ def main():
                 continue
             if parts[0] == "houkoku":
                 if len(parts) != 3:
-                    raise SystemExit(f"utsusu.txt {n} 行目: houkoku 機械の名前 番地 の形にしてください")
+                    raise SystemExit(f"utsusu.txt {n} 行目: houkoku ホスト名 IP アドレス の形式にしてください")
                 h = f"hikae-{parts[1]}-houkoku"
                 hosts += ["", f"Host {h}", f"    HostName {parts[2]}", "    User root",
                           f"    IdentityFile /root/.ssh/{h}", "    IdentitiesOnly yes"]
                 keys.append(f'{parts[1]} の root の authorized_keys: command="/usr/local/sbin/hikae-mimamori uketoru",restrict,'
-                            f'from="<控えの機械の番地>" <控えの機械の /root/.ssh/{h}.pub の中身>')
+                            f'from="<バックアップ機の IP アドレス>" <バックアップ機の /root/.ssh/{h}.pub の中身>')
                 continue
             if len(parts) < 3 or not all(p.startswith("/") for p in parts[2:]):
-                raise SystemExit(f"utsusu.txt {n} 行目: 機械の名前 番地 /写す道 [/外す道 ...] の形にしてください")
+                raise SystemExit(f"utsusu.txt {n} 行目: ホスト名 IP アドレス /バックアップするパス [/除外するパス ...] の形式にしてください")
             name, addr, path = parts[0], parts[1], parts[2].rstrip("/") + "/"
             skip = []
             for s in parts[3:]:
                 if not s.startswith(path):
-                    raise SystemExit(f"utsusu.txt {n} 行目: 外す道 {s} は {path} の中の道にしてください")
+                    raise SystemExit(f"utsusu.txt {n} 行目: 除外するパス {s} は {path} の中のパスにしてください")
                 skip.append("/" + s[len(path):])
             h = host(name, path)
             row = ["backup", f"root@{h}:/", f"{name}{path}"]
@@ -72,12 +72,12 @@ def main():
             hosts += ["", f"Host {h}", f"    HostName {addr}", "    User root",
                       f"    IdentityFile /root/.ssh/{h}", "    IdentitiesOnly yes"]
             keys.append(f'{name} の root の authorized_keys: command="/usr/bin/rrsync -ro {path.rstrip("/")}",restrict,'
-                        f'from="<控えの機械の番地>" <控えの機械の /root/.ssh/{h}.pub の中身>')
+                        f'from="<バックアップ機の IP アドレス>" <バックアップ機の /root/.ssh/{h}.pub の中身>')
     with open(os.path.join(HERE, "rsnapshot.conf"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     with open(os.path.join(HERE, "ssh_config"), "w", encoding="utf-8") as f:
         f.write("\n".join(hosts) + "\n")
-    print(f"rsnapshot.conf と ssh_config を作りました({len(lines) - 1} 行の写す物)")
+    print(f"rsnapshot.conf と ssh_config を作りました({len(lines) - 1} 行のバックアップ対象)")
     print("\n".join(keys))
 
 
