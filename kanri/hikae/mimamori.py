@@ -6,9 +6,10 @@
                              stdin is one report (first line "hikae-daily: success 0",
                              then the run's log). Kept in the record; a report that is
                              not a success is mailed at once.
-    hikae-mimamori miru      every morning at 5 (hikae-mimamori.timer): if no successful
-                             hikae-daily came in since yesterday 5:00, mail. On Mondays,
-                             mail the week, so a silent watcher is noticed too.
+    hikae-mimamori miru      every morning at 5 (hikae-mimamori.timer): mail whether a
+                             successful hikae-daily came in since yesterday 5:00, every
+                             day, so a missing mail shows the watcher or the mail is down.
+                             On Mondays, also mail the week.
     hikae-mimamori shuu      print the week's report (what Monday's mail says), mail nothing.
 
 The week's report also says who got into deb2 and how often (mail, SFTP, SSH), how many
@@ -394,7 +395,13 @@ def miru():
     last = nights(rows, since)
     good = any(u == "hikae-daily" and r == "success" for _, u, r in last)
     write_row(t, "hikae-mimamori", "ok" if good else "alert")
-    if not good:
+    if good:
+        seen = "\n".join(line(w, u, r) for w, u, r in last if u in NAMES)
+        mail("昨夜の写しができました",
+             f"{since:%m-%d %H:%M} からあとの知らせ:\n{seen}\n\n"
+             "このメールは、写せた朝も写せなかった朝も、毎朝 5 時に届きます。"
+             "届かない朝は、deb2 の見張りかメールが止まっています。\n")
+    else:
         seen = "\n".join([line(w, u, r) for w, u, r in rows if u in NAMES][-8:]) or "(知らせがまだ一度もありません)"
         mail("昨夜の写しがありません",
              f"{since:%m-%d %H:%M} からあと、控えの機械から「毎晩の写しができました」の知らせが来ていません。\n"
