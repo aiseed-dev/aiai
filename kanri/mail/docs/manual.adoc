@@ -88,22 +88,22 @@ sudo postqueue -f
 
 == 4. 利用者
 
-アドレスは、deb2 の `mail-riyousha` で作り、パスワードを替え、止めます。`taro@aiseed.dev` は架空のアドレスです。
+アドレスは、deb2 の `mail-user` で作り、パスワードを替え、止めます。`taro@aiseed.dev` は架空のアドレスです。
 打つときは、扱うアドレスに替えます。
 
 [source,bash]
 ----
-sudo mail-riyousha tasu taro@aiseed.dev
+sudo mail-user add taro@aiseed.dev
 ----
 
 [cols="2,3"]
 |===
 |命令 |すること
 
-|`sudo mail-riyousha tasu <アドレス>` |アドレスを作り、パスワードを画面に 1 度だけ出す
-|`sudo mail-riyousha pw <アドレス>` |パスワードを作り直して画面に出し、つながっているメールのアプリを切る
-|`sudo mail-riyousha tomeru <アドレス>` |アドレスを止め、つながっているメールのアプリを切る
-|`sudo mail-riyousha ichiran` |今あるアドレスを出す
+|`sudo mail-user add <アドレス>` |アドレスを作り、パスワードを画面に 1 度だけ出す
+|`sudo mail-user passwd <アドレス>` |パスワードを作り直して画面に出し、つながっているメールのアプリを切る
+|`sudo mail-user remove <アドレス>` |アドレスを止め、つながっているメールのアプリを切る
+|`sudo mail-user list` |今あるアドレスを出す
 |===
 
 * 出たパスワードは、iPhone か Mac の「パスワード」アプリに控えます。コマンドの行とログには出ません。
@@ -162,7 +162,7 @@ DKIM の鍵(`/etc/opendkim/keys`)と、利用者のパスワード(`/etc/dovecot
 
 . 設計書の「順」と「設定」で、部品と設定を入れる。
 . DKIM の鍵を作り直し、Cloudflare の `deb2._domainkey` を新しい値に替える。
-. 利用者のパスワードを、4 の `sudo mail-riyousha pw <アドレス>` で作り直し、メールのアプリに入れ直す。
+. 利用者のパスワードを、4 の `sudo mail-user passwd <アドレス>` で作り直し、メールのアプリに入れ直す。
 . 箱を、写しから `/var/vmail` に戻し、`sudo chown -R vmail:vmail /var/vmail` を打つ。
 
 入られたときも、直して使い続けるのではなく、同じ順で作り直します。入った人が何を置いたかは、全部は分からないため
@@ -176,8 +176,8 @@ DKIM の鍵(`/etc/opendkim/keys`)と、利用者のパスワード(`/etc/dovecot
 
 == 8. 家の外から読む(993 と 465 を開ける)
 
-読む口(993)と送る口(465)を、外に開けます。開ける前に、利用者のパスワードが、4 の `mail-riyousha` で
-作った物かを確かめます。覚えやすい言葉なら、`sudo mail-riyousha pw <アドレス>` で作り直します。
+読む口(993)と送る口(465)を、外に開けます。開ける前に、利用者のパスワードが、4 の `mail-user` で
+作った物かを確かめます。覚えやすい言葉なら、`sudo mail-user passwd <アドレス>` で作り直します。
 
 === 8.1 ルーター
 

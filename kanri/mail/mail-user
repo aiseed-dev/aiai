@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Adds, re-keys and stops the mail accounts of aiseed.dev on deb2.
 
-    sudo mail-riyousha tasu taro@aiseed.dev     add the account; prints its new password once
-    sudo mail-riyousha pw taro@aiseed.dev       make a new password; prints it once
-    sudo mail-riyousha tomeru taro@aiseed.dev   stop the account and cut its open connections
-    sudo mail-riyousha ichiran                  list the accounts
+    sudo mail-user add taro@aiseed.dev       add the account; prints its new password once
+    sudo mail-user passwd taro@aiseed.dev    make a new password; prints it once
+    sudo mail-user remove taro@aiseed.dev    stop the account and cut its open connections
+    sudo mail-user list                      list the accounts
 
 An account is one line in /etc/dovecot/users (to read mail) and one in /etc/postfix/sender_login
 (to send as that address). Both files are changed together, by writing a new file and renaming it,
@@ -23,26 +23,26 @@ import sys
 DOMAIN = "aiseed.dev"
 USERS = "/etc/dovecot/users"
 SENDER = "/etc/postfix/sender_login"
-LOCK = "/run/mail-riyousha.lock"
+LOCK = "/run/mail-user.lock"
 POSTMAP = "/usr/sbin/postmap"
 DOVEADM = "/usr/bin/doveadm"
 ADDRESS = re.compile(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@" + re.escape(DOMAIN))
 
 
-class Ayamari(Exception):
+class Error(Exception):
     pass
 
 
 def run(args, given=None):
     done = subprocess.run(args, input=given, capture_output=True, text=True)
     if done.returncode != 0:
-        raise Ayamari(f"{os.path.basename(args[0])} が誤りを返しました: {done.stderr.strip()}")
+        raise Error(f"{os.path.basename(args[0])} が誤りを返しました: {done.stderr.strip()}")
     return done.stdout
 
 
 def check(address):
     if not ADDRESS.fullmatch(address) or ".." in address:
-        raise Ayamari(f"アドレスの形が違います: {address!r}(小さい英字と数字と . _ - で、@{DOMAIN})")
+        raise Error(f"アドレスの形が違います: {address!r}(小さい英字と数字と . _ - で、@{DOMAIN})")
     return address
 
 
@@ -81,13 +81,13 @@ def new_password():
     password = secrets.token_urlsafe(18)
     hashed = run([DOVEADM, "pw", "-s", "ARGON2ID"], f"{password}\n{password}\n").strip().splitlines()[-1]
     if not hashed.startswith("{ARGON2ID}") or ":" in hashed:
-        raise Ayamari("doveadm pw の答えが思った形ではありません")
+        raise Error("doveadm pw の答えが思った形ではありません")
     return password, hashed
 
 
-def tasu(address):
+def add(address):
     if address in accounts():
-        raise Ayamari(f"{address} はもう在ります。パスワードを替えるときは pw です")
+        raise Error(f"{address} はもう在ります。パスワードを替えるときは passwd です")
     password, hashed = new_password()
     write(USERS, read(USERS) + [f"{address}:{hashed}::::::"])
     lines = [l for l in read(SENDER) if sender(l) != address]
@@ -97,20 +97,20 @@ def tasu(address):
     return password
 
 
-def pw(address):
+def passwd(address):
     users = read(USERS)
     if address not in map(account, users):
-        raise Ayamari(f"{address} はありません。足すときは tasu です")
+        raise Error(f"{address} はありません。作るときは add です")
     password, hashed = new_password()
     write(USERS, [f"{address}:{hashed}:{l.split(':', 2)[2]}" if account(l) == address else l for l in users])
     run([DOVEADM, "kick", address])
     return password
 
 
-def tomeru(address):
+def remove(address):
     users = read(USERS)
     if address not in map(account, users):
-        raise Ayamari(f"{address} はありません")
+        raise Error(f"{address} はありません")
     write(USERS, [l for l in users if account(l) != address])
     write(SENDER, [l for l in read(SENDER) if sender(l) != address])
     run([POSTMAP, SENDER])
@@ -119,25 +119,25 @@ def tomeru(address):
 
 def main(argv):
     what = argv[1] if len(argv) > 1 else ""
-    if what == "ichiran" and len(argv) == 2:
+    if what == "list" and len(argv) == 2:
         print("\n".join(accounts()))
         return 0
-    if what not in ("tasu", "pw", "tomeru") or len(argv) != 3:
+    if what not in ("add", "passwd", "remove") or len(argv) != 3:
         print(__doc__)
         return 2
     try:
         address = check(argv[2].strip().lower())
         with open(LOCK, "w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            if what == "tomeru":
-                tomeru(address)
+            if what == "remove":
+                remove(address)
                 print(f"{address} を止めました。箱(/var/vmail)は消していません。")
                 return 0
-            password = tasu(address) if what == "tasu" else pw(address)
-    except (Ayamari, OSError) as e:
+            password = add(address) if what == "add" else passwd(address)
+    except (Error, OSError) as e:
         print(f"できませんでした: {e}", file=sys.stderr)
         return 1
-    print(f"{address} {'を作りました' if what == 'tasu' else 'のパスワードを替えました'}。")
+    print(f"{address} {'を作りました' if what == 'add' else 'のパスワードを替えました'}。")
     print(f"パスワード: {password}")
     print("このパスワードは、ここに 1 度だけ出ます。iPhone か Mac の「パスワード」アプリに控えてください。")
     return 0
