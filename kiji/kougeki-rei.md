@@ -8,18 +8,18 @@ AI に渡して、何が来ているか、手を打つことはあるかを、�
 タブで読みます。
 
 このアプリを、aiai の流れに沿って見直しました。2、5、6、8 の段は、aiai のアプリの「作る」と同じ仕事(Gemini)で
-作りました。できた物は、すべてリポジトリの `kanri/kougeki/` にあります。
+作りました。できた物は、すべてリポジトリの `kanri/attacks/` にあります。
 
 ## 流れの中で作った物
 
 | 段 | できた物 |
 |---|---|
-| アプリの決まり | [SKILL.md](https://github.com/aiseed-dev/aiai/blob/main/kanri/kougeki/SKILL.md)。使う人、数える物、記録の置き場、AI に渡す物、完成の基準 |
-| 2 今あるアプリを探す | [調べた結果](https://github.com/aiseed-dev/aiai/blob/main/kanri/kougeki/chousa/2026-10-16.adoc)。Google Cloud Security Command Center、Logwatch、CrowdSec の 3 つを、Gemini が Google 検索で公式サイトなどを読んで比べました |
-| 5 今あるアプリの課題を集める | [課題の資料](https://github.com/aiseed-dev/aiai/blob/main/kanri/kougeki/references/kougeki-analysis.adoc)。3 つの問題点と、作るアプリで防ぐこと 10 項目 |
-| 6 設計書とマニュアルを作る | [設計書](https://github.com/aiseed-dev/aiai/blob/main/kanri/kougeki/docs/design.adoc)、[利用者マニュアル](https://github.com/aiseed-dev/aiai/blob/main/kanri/kougeki/docs/manual.adoc)、[照らし合わせの記録](https://github.com/aiseed-dev/aiai/blob/main/kanri/kougeki/docs/kakunin.adoc) |
-| 7 実装する | [tools/kougeki.py](https://github.com/aiseed-dev/aiai/blob/main/tools/kougeki.py)(サーバー)と、アプリの「サーバー」のタブ |
-| 8 テストの手順を作る | [テストの手順](https://github.com/aiseed-dev/aiai/blob/main/kanri/kougeki/docs/test.adoc) |
+| アプリの決まり | [SKILL.md](https://github.com/aiseed-dev/aiai/blob/main/kanri/attacks/SKILL.md)。使う人、数える物、記録の置き場、AI に渡す物、完成の基準 |
+| 2 今あるアプリを探す | [調べた結果](https://github.com/aiseed-dev/aiai/blob/main/kanri/attacks/research/2026-10-16.adoc)。Google Cloud Security Command Center、Logwatch、CrowdSec の 3 つを、Gemini が Google 検索で公式サイトなどを読んで比べました |
+| 5 今あるアプリの課題を集める | [課題の資料](https://github.com/aiseed-dev/aiai/blob/main/kanri/attacks/references/analysis.adoc)。3 つの問題点と、作るアプリで防ぐこと 10 項目 |
+| 6 設計書とマニュアルを作る | [設計書](https://github.com/aiseed-dev/aiai/blob/main/kanri/attacks/docs/design.adoc)、[利用者マニュアル](https://github.com/aiseed-dev/aiai/blob/main/kanri/attacks/docs/manual.adoc)、[照らし合わせの記録](https://github.com/aiseed-dev/aiai/blob/main/kanri/attacks/docs/review.adoc) |
+| 7 実装する | [tools/attacks.py](https://github.com/aiseed-dev/aiai/blob/main/tools/attacks.py)(サーバー)と、アプリの「サーバー」のタブ |
+| 8 テストの手順を作る | [テストの手順](https://github.com/aiseed-dev/aiai/blob/main/kanri/attacks/docs/test.adoc) |
 
 課題の資料の「作るアプリで防ぐこと」には、たとえば次の項目があります。
 

@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Report of one run, from ExecStopPost of every backup unit: $1 is the subject
+# ("backup-daily: success 0"), stdin is the run's log. Written to the journal here
+# and sent to deb2, whose backup-monitor mails a person when something is wrong.
+set -u
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+{ echo "$1"; cat; } > "$tmp"
+logger -t backup-notify < "$tmp"
+if ! ssh -F /etc/backup/ssh_config -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -T \
+        backup-deb2-report < "$tmp"; then
+    logger -t backup-notify "could not send the report to deb2"
+fi

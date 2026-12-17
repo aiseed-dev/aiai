@@ -1,0 +1,7 @@
+[Unit]
+Description=backup: power off and wake again before the next night's run
+After=backup-daily.service backup-weekly.service backup-monthly.service backup-verify.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/backup-poweroff

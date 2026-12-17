@@ -2,7 +2,7 @@
 """The server tab of the aiai app, when it runs on the person's own PC: the
 day-by-day record of what the person's server has seen (SSH log-in
 attempts, probing HTTP requests, the ports open to the world), which a
-daily timer on the server writes with tools/kougeki.py into a folder of
+daily timer on the server writes with tools/attacks.py into a folder of
 YYYY-MM-DD.json and .adoc. The tab brings the folder over SSH into the
 same folder on this PC (so the record is the person's), lists the days
 side by side, and opens one day's details. AIAI_SERVER names the server
@@ -59,7 +59,7 @@ class ServerView:
         where = f"{SERVER} の ~/{REMOTE_DIR}" if SERVER else f"この機械の {LOCAL_DIR}"
         out = [ft.Text("サーバーの攻撃の記録", size=22, weight=ft.FontWeight.BOLD),
                self.note("サーバーが毎日 0 時 5 分に、その日の SSH のログインの試み、脆弱性を探す HTTP リクエスト、外に開いているポートを数え、"
-                         f"AI(Gemini)に読ませて所見を付けて記録します(tools/kougeki.py)。記録は {where} にあります。"),
+                         f"AI(Gemini)に読ませて所見を付けて記録します(tools/attacks.py)。記録は {where} にあります。"),
                ft.Row([ft.FilledButton("サーバーから取り込む" if SERVER else "再読み込み", icon=ft.Icons.DOWNLOAD,
                                        on_click=self.fetch, disabled=self.fetching)], spacing=10),
                self.status]

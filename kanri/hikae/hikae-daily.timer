@@ -1,9 +1,0 @@
-[Unit]
-Description=hikae: rsnapshot daily, every night at 3
-
-[Timer]
-OnCalendar=*-*-* 03:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target

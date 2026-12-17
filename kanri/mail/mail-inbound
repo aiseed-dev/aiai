@@ -17,7 +17,7 @@ bytes must agree. Everything else is refused (rejected), so the sender is told; 
 be read in two ways. Nothing is compared with known viruses.
 Mail that passes but looks like a trick (a link whose text shows another address, a display name holding
 another address, a PDF with JavaScript or a Launch action, a PDF whose inside cannot be read here, a mail
-this cannot read to the end) is handed over with the header X-Aiseed-Utagai, and Dovecot's Sieve puts it
+this cannot read to the end) is handed over with the header X-Aiseed-Suspicious, and Dovecot's Sieve puts it
 in the folder 疑わしい.
 Only the standard library is used.
 """
@@ -352,9 +352,9 @@ def refused_kinds(raw):
 
 
 # Mail that passes the rules above but looks like a trick is not refused: it gets the header
-# X-Aiseed-Utagai, and Dovecot's Sieve puts it in the folder 疑わしい. A sender who writes the
+# X-Aiseed-Suspicious, and Dovecot's Sieve puts it in the folder 疑わしい. A sender who writes the
 # header himself only sends his own mail there.
-MARK = b"X-Aiseed-Utagai"
+MARK = b"X-Aiseed-Suspicious"
 SUSPICIOUS = {"link": "見える文字とリンクの行き先が違う", "from": "表示名のアドレスと送信者が違う",
               "pdf": "開くとプログラムが動く PDF", "unseen": "中身を検査できない PDF",
               "odd": "解析できない部分があるメール"}

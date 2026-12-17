@@ -60,7 +60,7 @@ description: 自分のサーバーやシステムを、委託先に丸投げせ�
    条件にします。会社のネットワークを選び、組み、毎日点検するときは、aiai tools の手引きを使います。ルーターを選ぶ
    手引きは https://github.com/aiseed-dev/aiai-tools/blob/main/router/README.md 、毎日の点検は
    https://github.com/aiseed-dev/aiai-tools/blob/main/tenken/README.md です
-5. 毎日のログを数える仕組みを作ります。aiai の `tools/kougeki.py` は、SSH のログインの試み、脆弱性を
+5. 毎日のログを数える仕組みを作ります。aiai の `tools/attacks.py` は、SSH のログインの試み、脆弱性を
    探す HTTP リクエスト、外に開いているポートを 1 日 1 回数え、adoc と json に書きます。本人のサーバーに
    合わせて、本人の AI が直して使えます
 6. 数えた物を AI に読ませ、前の日と比べて、いつもと違うこと、手を打つことがあるかを書かせます。

@@ -1,9 +1,0 @@
-[Unit]
-Description=hikae: compare the newest snapshot with the machines, on the first Sunday of each month at 3:30
-
-[Timer]
-OnCalendar=Sun *-*-01..07 03:30
-Persistent=true
-
-[Install]
-WantedBy=timers.target

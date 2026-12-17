@@ -218,13 +218,13 @@ GitHub の画面では表になります。表計算やワープロのソフト�
 | [website](website/) | 事業の Web サイトを作るスキル。開業届と同じデータから公開してよい事実だけを写し、Cloudflare Pages で公開する。名前の要らないお問い合わせは Cloudflare の Workers と R2 で受ける |
 | [moushikomi](moushikomi/) | Apple ID か Google ID でサインインした人から、申し込み(取り置き、予約、注文など)を受けるスキルと仕組み。預かる項目を adoc に書き、画面は Flet で作る |
 | [kaiseki](kaiseki/) | 読まれ方の記録で、サイトを直す。読む人がどこで読み、何を探しているかを自分のサーバーに記録し(Cookie を置かない)、毎日まとめ、AI がページを直し、足りないページを書く |
-| [kanri](kanri/) | 自分のシステムを、自分で管理する。権限の大きい ID を誰が持ち、どう守るかを確かめ、毎日のログを数えて AI に読ませる(`tools/kougeki.py`) |
+| [kanri](kanri/) | 自分のシステムを、自分で管理する。権限の大きい ID を誰が持ち、どう守るかを確かめ、毎日のログを数えて AI に読ませる(`tools/attacks.py`) |
 | [kiji](kiji/) | 記事。サイトの `/kiji/` に出る |
 | [office](office/) | officework の簡易版。書類を書いて直すための、リボンの設定ファイルと Python のボタンだけ |
 | [site](site/) | aiai のサイトとアプリ。トップページ、手引き、使い方のような読むページは HTML と CSS(`make_site.py` が作る)、`/app/` は Flet の画面(手引き、使い方、考え方)。同じ画面を `flet build` でアプリにできる形にしている |
 | [shoukai](shoukai/) | 一緒に使う物(aiai tools、officework、個人開発気象統計)の紹介。サイトの `/shoukai/` に出る |
 | [hackathon](hackathon/) | 第 5 回 Agentic AI Hackathon の提出の下書き(`teishutsu.md`)、構成図(`kousei.svg`)、「作る」の見本の資料(`mihon/`) |
-| [tools](tools/) | `todoke.py`(書類ごとのデータを作る、受け取って確かめる)、`kakunin.py`(出典を確かめ直す物を出す)、`houkoku.py`(報告の下書き)、`office_kit.py`(office のボタンが使う)、`kougeki.py`(サーバーが受けた攻撃を数える)、`kaiseki_matome.py`(読まれ方を毎日まとめる)、`manual_pdf.py`(利用者マニュアルの PDF を作る) |
+| [tools](tools/) | `todoke.py`(書類ごとのデータを作る、受け取って確かめる)、`kakunin.py`(出典を確かめ直す物を出す)、`houkoku.py`(報告の下書き)、`office_kit.py`(office のボタンが使う)、`attacks.py`(サーバーが受けた攻撃を数える)、`kaiseki_matome.py`(読まれ方を毎日まとめる)、`manual_pdf.py`(利用者マニュアルの PDF を作る) |
 
 見本の人、店、数字は、すべて架空です。
 

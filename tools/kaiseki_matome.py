@@ -5,7 +5,7 @@ long and how far down people read, which section headings they reached,
 which full texts they opened, which guides they copied, where they went
 next, what they searched for in the site, and which pages were not found.
 Writes the day (Japan time) as YYYY-MM-DD.adoc and .json into a folder, as
-tools/kougeki.py does, so the record grows day by day; the aiai app's 解析
+tools/attacks.py does, so the record grows day by day; the aiai app's 解析
 tab brings the folder to the person's PC and has their AI fix the pages.
 Only totals go into the summary, no ID of anyone. Standard library only.
 
@@ -31,7 +31,7 @@ import urllib.error
 import zoneinfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from kougeki import ask_gemini  # noqa: E402
+from attacks import ask_gemini  # noqa: E402
 
 TOKYO = zoneinfo.ZoneInfo("Asia/Tokyo")
 TOP = 20

@@ -629,7 +629,7 @@ def for_people(body):
 
 
 # Documents for people that sit beside a guide, each a page of its own: (address, Markdown file, what it is)
-DOCS = [("/kanri/tashikame.html", os.path.join(ROOT, "kanri", "tashikame", "docs", "確かめの始め方.md"),
+DOCS = [("/kanri/security-check.html", os.path.join(ROOT, "kanri", "security-check", "docs", "getting-started.md"),
          "自社のシステムを AI で確かめる、人が読む始め方")]
 
 

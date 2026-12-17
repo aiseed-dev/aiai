@@ -34,4 +34,4 @@ deb2 で `sudo` を打つのは本人です。
 8. 控えに `/home/aiai/aiai-server/` を足す。
 9. 数日動かして困らなければ、VM を止める。
 
-攻撃の記録(`tools/kougeki.py`)は、deb2 では動かしません(2026-12-12)。
+攻撃の記録(`tools/attacks.py`)は、deb2 では動かしません(2026-12-12)。

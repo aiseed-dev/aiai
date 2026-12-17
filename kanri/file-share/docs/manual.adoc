@@ -1,0 +1,315 @@
+= ファイルの共有(SFTP) マニュアル
+:日付: 2026-12-08
+:toc:
+:toc-title: 目次
+
+仲間(aiseed.dev のアカウントを持つ人)の共有のフォルダーと、組織が持つ物(契約書、電子取引のデータ)の保存先を、
+deb2 の OpenSSH の SFTP で持ちます。使う人は、FileZilla でログインします。deb2 にもうインストールされている OpenSSH の設定を追加するだけで、
+新しいソフトもプログラムも要りません。自分の資料は、それぞれの PC に置き、自分の AI と扱います。
+
+外の人(取引の相手)には、鍵を渡しません。外の人に渡す物は、メールに添付して送ります(1 通 25 MiB まで。添付ファイルは
+エンコードすると 3 割ほど大きくなるので、ファイルは 18 MB ほどまで)。
+
+== 1. 構成
+
+=== 1.1 保存先の分け方
+
+[cols="1,3"]
+|===
+|保存先 |置く物
+
+|git(Forgejo の非公開のリポジトリ)
+|小さなテキストのデータで、履歴が要る物(事実のデータ、規定、設計)
+
+|SFTP(このマニュアル)
+|数が多い物、大きな物(PDF、写真)。公開できず、期限が来たら消す物(契約書、電子取引のデータ、識別情報が入る物)
+
+|GitHub(公開)
+|公開してよい物だけ
+|===
+
+公開できない物を git に入れないのは、git が、一度入れた物を履歴にずっと持つためです。SFTP なら、ファイルを消せば
+消え、バックアップも、保存する日数が過ぎれば消えます。
+
+=== 1.2 フォルダー
+
+deb2 の `/srv/sftp` の中にフォルダーを置きます。使う人には、この中だけが見えます。
+
+[cols="1,1,3"]
+|===
+|フォルダー |アクセスできる人 |中身
+
+|`shared/`
+|仲間の皆(グループ `shared`)
+|共有のフォルダー。ログインすると、ここから始まります
+
+|`org/`
+|代表と担当の人(グループ `org`)
+|組織が持つ物。契約書、電子取引のデータ。改ざんされて困る物(請求書など)も、ここに置きます
+
+|`<名前>/`
+|その人だけ
+|その人だけのフォルダー。要るときに作ります(3.3)
+|===
+
+同じグループの人は、互いのファイルを直し、消せます。誤って消した物は、バックアップから戻します(1.5)。誰が、いつ、
+どのファイルを書いた、消した、名前を変えたかは、ログに出ます(5)。
+
+=== 1.3 ポートと鍵
+
+* *SFTP のポート(2022)を、外に開けます。* このポートでは SFTP だけが使え、シェルもポート転送も使えず、`/srv/sftp` の外は
+  見えません。管理用の SSH(22)は、今のとおり家のネットワーク(LAN)からだけにします。`shared` の人は、22 ではログインできません。
+* *deb2 に ssh でログインするユーザー名は、`shared` に入れません。* 入れると、そのユーザー名で 22 番ポートにログインできなくなります。代表も、
+  共有には別のユーザー名を作ります。
+* *鍵だけでログインします。* 外に開けた SSH には、パスワードを試す接続が絶えず来ます。パスワードではログインできないので、
+  試してもログインできません。1 つの IP アドレスから、認証の前の接続を同時に張れるのは 3 つまでです。
+* *鍵は、使う人の PC ごとに 1 つ作ります。* 秘密鍵は、その PC から出しません。deb2 には公開鍵だけを置き、
+  置く場所(`/etc/ssh/file-share/<名前>`)は root の物なので、使う人は鍵を追加したり替えたりできません。PC をなくしたら、
+  その PC の鍵の行だけを消します。
+
+設定は `60-file-share.conf` です。
+
+=== 1.4 容量
+
+ユーザーごとの容量の上限は置きません。使うのは仲間だけで、`/srv/sftp` は deb2 の OS と同じディスクにあるので、ディスクの空き容量を
+毎日見ます(5)。
+
+=== 1.5 履歴とバックアップ
+
+SFTP には履歴がありません。前の状態に戻すのは、バックアップの仕組み(link:../../backup/[メールのバックアップ]、rsnapshot)が受け持ち、
+`/srv/sftp` を夜ごとにバックアップします。日ごとに 14 日、週ごとに 8 週、月ごとに 12 か月分を保存します。戻し方は、バックアップの
+マニュアルの 3 にあります。
+
+== 2. 導入する(deb2)
+
+aiai のリポジトリの中で実行します。1 つ実行したら、結果を見てから次に進みます。
+
+=== 2.1 グループとフォルダー
+
+[source,bash]
+----
+sudo addgroup shared
+sudo addgroup org
+sudo install -d -o root -g root -m 755 /srv/sftp /etc/ssh/file-share
+sudo install -d -o root -g shared -m 2770 /srv/sftp/shared
+sudo install -d -o root -g org -m 2770 /srv/sftp/org
+df -h /srv
+----
+
+`/srv/sftp` とその上のフォルダーは、root の物で、ほかの人が書けない形でなければなりません(OpenSSH の
+`ChrootDirectory` の要件)。`2770` の `2` で、中に作ったファイルはフォルダーのグループの物になります。
+
+=== 2.2 SSH の設定
+
+先に、今の設定に `AllowUsers` があるかを見ます。
+
+[source,bash]
+----
+sudo sshd -T | grep -i -E '^allow(users|groups)'
+----
+
+`allowusers` が出たら、共有の人は、そのリストにもユーザー名が要ります(無いと、2022 番ポートで誰もログインできません)。ユーザーを追加するたびに、
+`AllowUsers` のリストにも追加します。
+
+今の SSH のセッションは閉じずに置き、設定を反映した後に、別のターミナルでログインできることを確かめます。
+
+[source,bash]
+----
+sudo cp kanri/file-share/60-file-share.conf /etc/ssh/sshd_config.d/
+sudo sshd -t
+sudo systemctl restart ssh
+ss -ltn | grep -E ':(22|2022) '
+----
+
+`sshd -t` が何も出さなければ、設定にエラーはありません。
+
+=== 2.3 ufw
+
+[source,bash]
+----
+sudo ufw allow 2022/tcp comment 'SFTP file-share'
+----
+
+=== 2.4 ルーター
+
+外から来る 2022 を deb2 に転送します。RTX830 では、メールのポートと同じく、今の NAT の番号に静的 IP マスカレードを
+追加し、外から入る向きの `ip filter` に、通す行を追加します。
+
+----
+ip filter <空いている番号 1> pass * <deb2 の IP アドレス> tcp * 2022
+nat descriptor masquerade static <NAT の番号> <空いている番号 2> <deb2 の IP アドレス> tcp 2022
+----
+
+追加したフィルターの番号を、WAN 側の `ip pp secure filter in` のリストに入れます。このコマンドはリストを丸ごと置き換える
+ので、今の番号を全部付けて、行ごと入力し直します(link:../../mail/docs/manual.adoc[メールのマニュアル] の 8.1)。
+
+=== 2.5 公開の DNS
+
+Cloudflare の DNS に、`sftp` の A レコードを、家の固定 IP アドレスで追加します。プロキシの状態は「DNS のみ」(灰色の雲)にします。
+
+=== 2.6 バックアップ
+
+バックアップの対象(`kanri/backup/targets.txt`)に、`/srv/sftp/` の行を追加してあります。バックアップ機で、バックアップのマニュアルの 1.4 の形で
+`/srv/sftp` を読み取り専用で読む鍵を作って deb2 に書き、新しい `rsnapshot.conf` と `ssh_config` に置き換えて試します。
+
+[source,bash]
+----
+sudo cp kanri/backup/rsnapshot.conf /etc/rsnapshot.conf
+sudo cp kanri/backup/ssh_config /etc/backup/ssh_config
+sudo rsnapshot configtest
+sudo rsnapshot -t daily
+----
+
+=== 2.7 フィンガープリントを記録する
+
+使う人が初めてログインするとき、FileZilla が deb2 のホスト鍵のフィンガープリントを見せます。使う人が見比べられるように、フィンガープリントを記録して渡します。
+
+[source,bash]
+----
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+----
+
+=== 2.8 ログが出るかを試す
+
+1 人目を追加して(3)、FileZilla でファイルを 1 つ置き、消します。その後、deb2 で次を実行します。
+
+[source,bash]
+----
+sudo journalctl --since '10 min ago' | grep -E 'open "|remove name'
+----
+
+置いたことと消したことが出れば、そのままで構いません。出ないときは、chroot の中からログのソケット(`/dev/log`)が
+見えていないので、chroot の中にログのソケットをバインドマウントします(sftp-server(8) の man ページの通り)。使う人には `dev` のフォルダーが見えますが、
+中には入れません。
+
+[source,bash]
+----
+sudo install -d -o root -g root -m 755 /srv/sftp/dev
+sudo touch /srv/sftp/dev/log
+echo '/run/systemd/journal/dev-log /srv/sftp/dev/log none bind 0 0' | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload
+sudo mount /srv/sftp/dev/log
+----
+
+もう一度、置いて消し、ログに出ることを見ます。
+
+== 3. ユーザーを追加する
+
+=== 3.1 使う人が、鍵を作る
+
+使う人が、自分の PC で実行します。Mac、Linux、Windows(PowerShell)のどれでも同じです。鍵を守るパスフレーズを聞かれる
+ので、決めて入力します。
+
+[source,bash]
+----
+ssh-keygen -t ed25519 -f ~/.ssh/aiseed-file-share
+----
+
+できた 2 つのうち、`aiseed-file-share.pub`(公開鍵)だけを管理者に渡します。`.pub` の付かない方は、
+秘密鍵なので渡しません。
+
+=== 3.2 deb2 に追加する
+
+受け取った公開鍵の、行の数とフィンガープリントを見ます。1 行で、フィンガープリントが、本人が自分の PC で `ssh-keygen -lf ~/.ssh/aiseed-file-share.pub`
+を実行して出した物と同じことを、会うか電話で読み合わせて確かめます。
+
+[source,bash]
+----
+ssh-keygen -lf aiseed-file-share.pub
+----
+
+`<名前>` は、英小文字のユーザー名です。deb2 に ssh でログインするユーザー名とは別にします(1.3)。
+
+[source,bash]
+----
+sudo adduser --disabled-password --comment '' --no-create-home --home /nonexistent --shell /usr/sbin/nologin <名前>
+sudo adduser <名前> shared
+sudo install -o root -g root -m 644 aiseed-file-share.pub /etc/ssh/file-share/<名前>
+----
+
+組織の物を扱う人だけ、`org` にも入れます。
+
+[source,bash]
+----
+sudo adduser <名前> org
+----
+
+2 台目の PC の鍵は、同じようにフィンガープリントを確かめてから、同じファイルに 1 行追加します。
+
+[source,bash]
+----
+cat aiseed-file-share.pub | sudo tee -a /etc/ssh/file-share/<名前>
+----
+
+=== 3.3 その人だけのフォルダーを作る
+
+要るときだけ作ります。
+
+[source,bash]
+----
+sudo install -d -o <名前> -g <名前> -m 700 /srv/sftp/<名前>
+----
+
+=== 3.4 FileZilla でログインする
+
+FileZilla は、公式のサイト(https://filezilla-project.org/)か、Debian の `filezilla` のパッケージでインストールします。ほかのサイトに置いて
+ある物は使いません。
+
+. 「ファイル」の「サイトマネージャー」で、新しいサイトを作ります。
+. プロトコルは「SFTP」、ホストは `sftp.aiseed.dev`、ポートは `2022` にします。
+. ログオンの種類は「鍵ファイル」にし、ユーザーに `<名前>`、鍵ファイルに `~/.ssh/aiseed-file-share`(`.pub` の付かない方)を
+  選びます。
+. 初めて接続すると、deb2 のホスト鍵のフィンガープリントが出ます。管理者から受け取ったフィンガープリント(2.7)と同じことを見てから、受け入れます。
+
+`shared/` が開けば、ログインできています。
+
+== 4. ユーザーを停止する
+
+鍵のファイルを消すと、新しくはログインできなくなります。つながったままの接続は切れないので、続けて切ります。その後、
+グループから外し、ユーザーを削除します。開発者の ID(link:../../identity/[開発者の ID])でユーザーを停止するときも、この手順を実行します。
+
+[source,bash]
+----
+sudo rm /etc/ssh/file-share/<名前>
+sudo pkill -KILL -u <名前>
+sudo deluser <名前> shared
+----
+
+`org` に入れていた人は、そこからも外します。その人だけのフォルダーがあれば、中を確かめてから片付けます。
+
+[source,bash]
+----
+sudo deluser <名前> org
+----
+
+最後に、ユーザーを削除します。
+
+[source,bash]
+----
+sudo deluser <名前>
+----
+
+1 台の PC をなくしたときは、`/etc/ssh/file-share/<名前>` から、その PC の鍵の行だけを消し、`pkill` で接続を切ります。
+
+== 5. 毎日見る
+
+[source,bash]
+----
+sudo journalctl -u ssh --since today | grep 'Accepted publickey'
+sudo journalctl --since today | grep -E 'remove name|rename old'
+df -h /srv
+----
+
+1 行目は、ログインしたユーザー名と、使った鍵のフィンガープリントです。知らないユーザー名や、なくしたはずの PC の鍵が無いかを見ます。2 行目は、
+消した物と名前を変えた物です。3 行目で、ディスクの空き容量を見ます。
+
+== 出典
+
+* OpenSSH「sshd_config(5)」(`Match` の `LocalPort` と `Group`、`ChrootDirectory` は root の物でほかの人が書けない
+  こと、`RefuseConnection`、`PerSourceMaxStartups` の既定は無し、`PermitUserRC`)、「sftp-server(8)」(`-l`、`-u`、`-d`。
+  chroot の中でログを出すには、中にログのソケットが要ることがある)。Debian 13 の OpenSSH 10.0p2 の man で、2026-12-08 に
+  確かめた。設定は、同じバージョンの `sshd -t` と `sshd -T` で、2022 では chroot し、22 では `shared` の人を拒否することを確かめた
+* FileZilla Wiki「Howto」(SFTP の「Key file」のログオンの種類。OpenSSH の形式の鍵を使え、パスフレーズを聞く)
+  https://wiki.filezilla-project.org/Howto (2026-12-08 に確かめた)
+* ヤマハ「静的 IP マスカレードエントリの設定」
+  https://www.rtpro.yamaha.co.jp/RT/manual/rt-common/nat/nat_descriptor_masquerade_static.html (2026-12-07 に確かめた)

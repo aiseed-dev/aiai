@@ -590,8 +590,8 @@ class Server(unittest.TestCase):
             self.assertEqual(self.post(mail(("a.pdf", PDF))), (204, "delivered"))
         finally:
             M.smtplib.LMTP = real
-        self.assertTrue(handed[0].startswith(b"X-Aiseed-Utagai: link\r\n"))
-        self.assertNotIn(b"X-Aiseed-Utagai", handed[1])
+        self.assertTrue(handed[0].startswith(b"X-Aiseed-Suspicious: link\r\n"))
+        self.assertNotIn(b"X-Aiseed-Suspicious", handed[1])
 
 
 if __name__ == "__main__":

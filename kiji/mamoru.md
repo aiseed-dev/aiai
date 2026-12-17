@@ -114,7 +114,7 @@ Jones・Vance・Dangl「Intracellular innate immune surveillance devices in plan
 初めから入れています。aiai のサーバーの記録にも、この働きで接続を断った行が、2026-10-13 の 1 日に
 47 あります。
 
-(aiai のサーバーの記録。SSH の試みと `.env` を探す要求は `tools/kougeki.py` で毎日数えた物、接続を
+(aiai のサーバーの記録。SSH の試みと `.env` を探す要求は `tools/attacks.py` で毎日数えた物、接続を
 断った行は sshd のログ。OpenSSH「Release Notes」の 9.8、https://www.openssh.org/releasenotes.html 。
 sshd_config(5) の PerSourcePenalties、https://man.openbsd.org/sshd_config 。2026-10-14 に確かめました)
 

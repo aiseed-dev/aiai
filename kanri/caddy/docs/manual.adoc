@@ -36,21 +36,21 @@ Debian の caddy から移すときも、Caddy の無いサーバーに初めて
 [source,bash]
 ----
 mkdir -p /tmp/caddy && cd /tmp/caddy
-for f in ireru.sh wakeru.py Caddyfile caddy-kanri.conf; do curl -fsSLO https://raw.githubusercontent.com/aiseed-dev/aiai/main/kanri/caddy/$f; done
-sudo sh ireru.sh
+for f in install.sh split.py Caddyfile admin-socket.conf; do curl -fsSLO https://raw.githubusercontent.com/aiseed-dev/aiai/main/kanri/caddy/$f; done
+sudo sh install.sh
 ----
 
-`ireru.sh` がすることと、出力:
+`install.sh` がすることと、出力:
 
 . **公式のリポジトリを追加する。** 署名鍵が Caddy の公表している物(`6576 0C51 EDEA 2017 CEA2 CA15 155B 6D79 CA56 EA34`)と違えば、止まります。
   自動更新と、更新のあとの再起動の設定も置きます。
-. **設定を分ける(`wakeru.py`)。** 前の設定と分けた設定を JSON にして比べ、違えば元に戻して止まります。
-  前のファイルは `/etc/caddy.mae-wakeru-<日時>` にコピーします。分けたファイルの名前が `wakeru: wrote …` で出ます。
+. **設定を分ける(`split.py`)。** 前の設定と分けた設定を JSON にして比べ、違えば元に戻して止まります。
+  前のファイルは `/etc/caddy.before-split-<日時>` にコピーします。分けたファイルの名前が `split: wrote …` で出ます。
 . **新しいバージョンで設定を確かめる。** インストールする前に、新しい Caddy に設定を読ませます。読めなければ、何も変えずに止まります。
 . **インストールする。** インストールすると、Caddy が新しいバージョンで再起動します。
 . **全体の設定を置く。** このリポジトリの `Caddyfile` が今の物と違えば、置き換えて確かめ、再起動します。読めなければ元に戻して止まります。
   最後に `localhost:2019` が閉じたことと、再読み込みが成功することを確かめます。`active` と
-  `ireru: localhost:2019 is closed and reload works` が出れば完了です。
+  `install: localhost:2019 is closed and reload works` が出れば完了です。
 
 もう一度実行しても困りません。分け終わった設定は分けず、新しいバージョンが無ければインストールしません。
 
@@ -113,14 +113,14 @@ grep -h caddy /var/log/unattended-upgrades/unattended-upgrades.log | tail -3
 
 == 6. 元に戻す
 
-* 設定: `/etc/caddy.mae-wakeru-<日時>` に、分ける前のファイルがあります。
+* 設定: `/etc/caddy.before-split-<日時>` に、分ける前のファイルがあります。
 +
 [source,bash]
 ----
-sudo cp -a /etc/caddy.mae-wakeru-<日時>/Caddyfile /etc/caddy/Caddyfile
+sudo cp -a /etc/caddy.before-split-<日時>/Caddyfile /etc/caddy/Caddyfile
 ----
 +
-分けたファイル(`sites/` と `snippets/` の、`wakeru: wrote` に出た物)も消してから、3 の手順で確かめて再読み込みします。
+分けたファイル(`sites/` と `snippets/` の、`split: wrote` に出た物)も消してから、3 の手順で確かめて再読み込みします。
 * バージョン: `apt-cache policy caddy` に並ぶバージョンから選んでインストールします。インストールすると、Caddy は自動で再起動します。
 +
 [source,bash]
@@ -139,7 +139,7 @@ sudo apt-get install caddy=<版>
 | `/etc/apt/preferences.d/caddy` | caddy は Caddy のリポジトリからだけインストールする
 | `/etc/apt/apt.conf.d/52unattended-upgrades-caddy` | 毎朝の自動更新に、Caddy のリポジトリを追加する
 | `/etc/apt/apt.conf.d/80caddy-restart` | apt のあと、実行ファイルが置き換わっていれば Caddy を再起動する
-| `/etc/systemd/system/caddy.service.d/kanri.conf` | 管理用のソケットを置くフォルダー(`/run/caddy`)を作る
+| `/etc/systemd/system/caddy.service.d/admin-socket.conf` | 管理用のソケットを置くフォルダー(`/run/caddy`)を作る
 | `/etc/caddy/Caddyfile` | 全体の設定と、2 つの `import` だけ(このリポジトリの `Caddyfile`)
 | `/etc/caddy/snippets/*.caddy` | 共通のスニペット(`cf` など)
 | `/etc/caddy/sites/*.caddy` | サイトを 1 つずつ

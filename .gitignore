@@ -38,6 +38,6 @@ nougyou/keikaku/経営計画の結果.adoc
 !site/docs/images/*.png
 !site/docs/manual.pdf
 !event/static-site.pdf
-# The pictures of the example app made with aiai (kanri/kougeki)
-!kanri/kougeki/docs/images/
-!kanri/kougeki/docs/images/*.png
+# The pictures of the example app made with aiai (kanri/attacks)
+!kanri/attacks/docs/images/
+!kanri/attacks/docs/images/*.png

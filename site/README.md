@@ -11,7 +11,7 @@
 | `app/glyphs.py` | Web のアプリで日本語の字が抜けないよう、タブを初めて出すときに、使う字を先に読み込みます |
 | `app/kaiseki_view.py` | 解析のタブ。本人の PC で動かすときだけ。毎日のまとめを SSH で取り込み、`kaiseki/naosu.py` で本人の AI の CLI にサイトを直させます(別の枝で、取り込むかは本人が決める) |
 | `app/kiroku.py`、`app/kiroku_view.py` | 記録のタブ。PC の AI の道具の記録や、書き出したファイルから、本人の発言だけを機械的に読み、識別情報に見える物を伏せて、本人の AI に渡す材料のファイルにします。本人の PC で動かすとき(`AIAI_LOCAL=1`)だけ出ます。標準ライブラリだけ |
-| `app/server_view.py` | サーバーのタブ。本人の PC で動かすときだけ。サーバーが毎日 0 時 5 分に `tools/kougeki.py` で書く攻撃の記録(SSH の試み、穴を探す HTTP の要求、開いている口、Gemini の所見)を、SSH で `~/aiai-server/` に取り込み、日ごとに並べて見せる。サーバーは `AIAI_SERVER`(`dev@example.jp`)で決める |
+| `app/server_view.py` | サーバーのタブ。本人の PC で動かすときだけ。サーバーが毎日 0 時 5 分に `tools/attacks.py` で書く攻撃の記録(SSH の試み、穴を探す HTTP の要求、開いている口、Gemini の所見)を、SSH で `~/aiai-server/` に取り込み、日ごとに並べて見せる。サーバーは `AIAI_SERVER`(`dev@example.jp`)で決める |
 | `test_kiroku.py` | 記録の読み方の確かめ |
 | `app/assets/` | アプリが持ち歩く物。`kangaekata.md`(考え方)、`skills/`(各フォルダーの `SKILL.md` の写し。`make_assets.py` が作り、リポジトリには入れません) |
 | `make_assets.py` | 各フォルダーの `SKILL.md` を `app/assets/skills/` に写します。標準ライブラリだけ |

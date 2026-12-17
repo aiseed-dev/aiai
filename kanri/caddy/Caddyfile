@@ -1,5 +1,5 @@
 # /etc/caddy/Caddyfile on deb2: global options only. Snippets and sites are one file each.
-# Put in place by kanri/caddy/ireru.sh; change it here, not on the server (kanri/caddy/docs/manual.adoc).
+# Put in place by kanri/caddy/install.sh; change it here, not on the server (kanri/caddy/docs/manual.adoc).
 
 {
 	# The admin API only on a unix socket only the caddy user can open, not on localhost:2019,

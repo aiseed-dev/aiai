@@ -1,0 +1,16 @@
+[Unit]
+Description=backup: rsnapshot weekly
+# if the machine was off, the timers fire together at boot; rsnapshot allows one run at a time
+After=backup-monthly.service
+
+[Service]
+Type=oneshot
+# the backup disk must be there; otherwise stop, so the system disk is never filled
+ExecStartPre=/usr/bin/mountpoint -q /srv/backup
+# rsnapshot refuses to rotate (and fails) until the lowest level is full (daily.13);
+# until then there is nothing to move, so say so and end well
+ExecStart=/bin/sh -c 'if [ -d /srv/backup/rsnapshot/daily.13 ]; then exec /usr/bin/rsnapshot weekly; else echo "no daily.13 yet, nothing to move"; fi'
+# every run, good or not, tells a person; a night without a message means the machine has stopped
+ExecStopPost=/bin/sh -c 'journalctl _SYSTEMD_INVOCATION_ID=$INVOCATION_ID -o cat --no-pager | /usr/local/sbin/backup-notify "%N: $SERVICE_RESULT $EXIT_STATUS"'
+Nice=10
+IOSchedulingClass=idle

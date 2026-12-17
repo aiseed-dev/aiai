@@ -100,7 +100,7 @@ aiai の VM だけに付けます。deb2 では付けず、まとめ(`.adoc`)を
 |===
 | | aiai の VM(Google Cloud) | deb2
 
-| 置く場所 | `~/aiai/` | `~/kaiseki/`(`tools/kaiseki_matome.py` と `tools/kougeki.py` を写す)
+| 置く場所 | `~/aiai/` | `~/kaiseki/`(`tools/kaiseki_matome.py` と `tools/attacks.py` を写す)
 | DB | `~/aiai-server/kaiseki/kaiseki.db` | `/home/dev/kaiseki/data/kaiseki.db`
 | サイト | `aiai.aiseed.dev` | `weather.time-j.net`
 | 書く先 | `~/aiai-server/kaiseki` | `/home/dev/kaiseki/matome`

@@ -6,7 +6,7 @@ Worker が deb2 の受信プログラム(`mail-inbound`)に渡します。送る
 - [設計書](docs/design.adoc): 構成、DNS 名、用意する物、手順、設定
 - [マニュアル](docs/manual.adoc): 動いているかを見る、届かないとき、送れないとき、ユーザー、DNS レコード、証明書
 - [使う人のマニュアル](docs/user-manual.adoc): アプリに入れる値、iPhone、パソコン、うまくいかないとき、パスワード
-- メールボックスのバックアップは、[メールのバックアップ](../hikae/)が毎晩取ります
+- メールボックスのバックアップは、[メールのバックアップ](../backup/)が毎晩取ります
 
 | ファイル | deb2 で置く所 |
 |---|---|
@@ -17,7 +17,7 @@ Worker が deb2 の受信プログラム(`mail-inbound`)に渡します。送る
 | [postfix-dovecot/sender_login.example](postfix-dovecot/sender_login.example) | `/etc/postfix/sender_login`(`<名前>` を替え、`postmap` を打つ) |
 | [postfix-dovecot/virtual.example](postfix-dovecot/virtual.example) | `/etc/postfix/virtual`(同じ) |
 | [mail-inbound](mail-inbound) | `/usr/local/sbin/mail-inbound`。Worker から届いたメールを Dovecot に LMTP で渡す受信プログラム。決めた種類の添付だけを通し、疑わしいメールにはヘッダーを付ける。標準ライブラリだけ |
-| [postfix-dovecot/utagai.sieve](postfix-dovecot/utagai.sieve) | `/etc/dovecot/sieve/utagai.sieve`(置いたら `sievec` を打つ)。ヘッダーの付いたメールを「疑わしい」に入れる |
+| [postfix-dovecot/suspicious.sieve](postfix-dovecot/suspicious.sieve) | `/etc/dovecot/sieve/suspicious.sieve`(置いたら `sievec` を打つ)。ヘッダーの付いたメールを「疑わしい」に入れる |
 | [test_mail_inbound.py](test_mail_inbound.py) | `mail-inbound` の添付の確かめと、疑わしいメールのヘッダーのテスト。`python3 kanri/mail/test_mail_inbound.py` |
 | [mail-user](mail-user) | `/usr/local/sbin/mail-user`。アドレスを作成する、パスワードを再設定する、削除する(マニュアルの 4)。標準ライブラリだけ |
 | [test_mail_user.py](test_mail_user.py) | `mail-user` のテスト。`python3 kanri/mail/test_mail_user.py` |

@@ -1,6 +1,0 @@
-# バックアップ対象。1 行に 1 つ、空白で区切って: ホスト名 IP アドレス バックアップするパス [除外するパス ...]
-# 通知を受けるホスト: houkoku ホスト名 IP アドレス
-# 変更したら python3 kanri/hikae/tsukuru.py で rsnapshot.conf を作り直す
-deb2 192.168.100.3 /var/vmail/
-deb2 192.168.100.3 /srv/sftp/
-houkoku deb2 192.168.100.3

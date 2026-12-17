@@ -1,0 +1,6 @@
+# バックアップ対象。1 行に 1 つ、空白で区切って: ホスト名 IP アドレス バックアップするパス [除外するパス ...]
+# 通知を受けるホスト: report ホスト名 IP アドレス
+# 変更したら python3 kanri/backup/generate.py で rsnapshot.conf を作り直す
+deb2 192.168.100.3 /var/vmail/
+deb2 192.168.100.3 /srv/sftp/
+report deb2 192.168.100.3

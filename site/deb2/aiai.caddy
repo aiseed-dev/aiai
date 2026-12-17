@@ -1,5 +1,5 @@
 # aiai on deb2 (/etc/caddy/sites/aiai.caddy): site/server.py on 127.0.0.1:8020, kaiseki on 8422.
-# Requests are logged so tools/kougeki.py can count probes; 5 files of 20 MB at most.
+# Requests are logged so tools/attacks.py can count probes; 5 files of 20 MB at most.
 aiai.aiseed.dev {
 	import cf
 	log {

@@ -1,6 +1,0 @@
-[Unit]
-Description=hikae: on deb2, mail a person each morning whether last night's backup reported a success
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 /usr/local/sbin/hikae-mimamori miru
