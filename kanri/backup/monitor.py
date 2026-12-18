@@ -44,10 +44,7 @@ RECORD = DIR + "/reports.tsv"
 MAIL_TO = "/etc/backup/mail-to"
 MAX_IN = 64 * 1024
 KEEP = 400
-SUBJECT = re.compile(r"^((?:backup|hikae)-[a-z-]+)(?:\.service)?: ([a-z-]+)")
-# the units' names before 2026-12-17; the backup machine sends these until it is updated
-OLD_NAMES = {"hikae-daily": "backup-daily", "hikae-weekly": "backup-weekly",
-             "hikae-monthly": "backup-monthly", "hikae-kurabe": "backup-verify"}
+SUBJECT = re.compile(r"^(backup-[a-z-]+)(?:\.service)?: ([a-z-]+)")
 UNITS = ("backup-daily", "backup-weekly", "backup-monthly", "backup-verify")
 MANUAL = "aiai の kanri/backup/docs/manual.adoc の 2"
 # what each job is, in the words of the person who reads the mail
@@ -127,7 +124,7 @@ def receive():
         write_row(now(), "unknown", "bad-report")
         mail("解析できない通知が来ました", "バックアップ機から、形式の違う通知が来ました。\n\n" + data[:2000])
         return 0
-    unit, result = OLD_NAMES.get(m.group(1), m.group(1)), m.group(2)
+    unit, result = m.group(1), m.group(2)
     t = now()
     write_row(t, unit, result)
     if unit in UNITS:
