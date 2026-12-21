@@ -5,7 +5,7 @@ Worker が deb2 の受信プログラム(`mail-inbound`)に渡します。送る
 
 - [設計書](docs/design.adoc): 構成、DNS 名、用意する物、手順、設定
 - [マニュアル](docs/manual.adoc): 動いているかを見る、届かないとき、送れないとき、ユーザー、DNS レコード、証明書
-- [使う人のマニュアル](docs/user-manual.adoc): アプリに入れる値、iPhone、パソコン、うまくいかないとき、パスワード
+- [使う人のマニュアル](docs/user-manual.adoc): アプリに入れる値、iPhone、パソコン(Thunderbird)、Android、うまくいかないとき、パスワード
 - メールボックスのバックアップは、[メールのバックアップ](../backup/)が毎晩取ります
 
 | ファイル | deb2 で置く所 |
