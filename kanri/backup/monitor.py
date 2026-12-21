@@ -5,7 +5,8 @@
     backup-monitor receive   forced command of the backup machine's report key:
                              stdin is one report (first line "backup-daily: success 0",
                              then the run's log). Kept in the record; a report that is
-                             not a success is mailed at once.
+                             not a success is mailed at once. backup-forgejo-db.service on
+                             deb2 itself sends its report the same way, through a pipe.
     backup-monitor check     every morning at 5 (backup-monitor.timer): mail whether a
                              successful backup-daily came in since yesterday 5:00, every
                              day, so a missing mail shows the watcher or the mail is down.
@@ -45,7 +46,7 @@ MAIL_TO = "/etc/backup/mail-to"
 MAX_IN = 64 * 1024
 KEEP = 400
 SUBJECT = re.compile(r"^(backup-[a-z-]+)(?:\.service)?: ([a-z-]+)")
-UNITS = ("backup-daily", "backup-weekly", "backup-monthly", "backup-verify")
+UNITS = ("backup-daily", "backup-weekly", "backup-monthly", "backup-verify", "backup-forgejo-db")
 MANUAL = "aiai の kanri/backup/docs/manual.adoc の 2"
 # what each job is, in the words of the person who reads the mail
 NAMES = {
@@ -53,6 +54,7 @@ NAMES = {
     "backup-weekly": "週のバックアップ(日曜)",
     "backup-monthly": "月のバックアップ(1 日)",
     "backup-verify": "バックアップと元の照合(月の最初の日曜)",
+    "backup-forgejo-db": "Forgejo のデータベースの書き出し(deb2、2:45)",
 }
 RESULTS = {
     "success": "成功しました",
@@ -131,8 +133,8 @@ def receive():
         write_file(f"{DIR}/{unit}.txt", f"{t.isoformat()}\n{data}")
     if result != "success":
         mail(f"{name(unit)}が失敗しました",
-             f"バックアップ機の「{name(unit)}」が、{outcome(result)}。\n"
-             f"対処の方法は {MANUAL} にあります。下は、バックアップ機のログです。\n\n"
+             f"「{name(unit)}」が、{outcome(result)}。\n"
+             f"対処の方法は {MANUAL} にあります。下は、そのジョブのログです。\n\n"
              f"{first.strip()}\n{body}\n")
     return 0
 
@@ -149,7 +151,7 @@ def backup_part(t, rows):
     first = [w for w, u, r in rows if u == "backup-daily"]
     verified = [w for w, u, r in rows if u == "backup-verify" and r == "success"]
 
-    out = ["■ バックアップ(メールボックスと共有ファイルを、バックアップ機が毎晩 3 時にバックアップします)"]
+    out = ["■ バックアップ(メールボックス、共有ファイル、Forgejo を、バックアップ機が毎晩 3 時にバックアップします)"]
     days = "、".join(f"{w:%m-%d}" for w in done)
     out.append(f"毎晩のバックアップ: {len(done)} 回成功しました" + (f"({days})。" if done else "。"))
     if first and first[0] > start:
@@ -395,9 +397,10 @@ def check():
     last = nights(rows, since)
     good = any(u == "backup-daily" and r == "success" for _, u, r in last)
     write_row(t, "backup-monitor", "ok" if good else "alert")
+    failed = any(r != "success" for _, u, r in last if u in NAMES)
     if good:
         seen = "\n".join(line(w, u, r) for w, u, r in last if u in NAMES)
-        mail("昨夜のバックアップは成功しました",
+        mail("昨夜のバックアップで、失敗したジョブがあります" if failed else "昨夜のバックアップは成功しました",
              f"{since:%m-%d %H:%M} 以降の通知:\n{seen}\n\n"
              "このメールは、成功した朝も失敗した朝も、毎朝 5 時に届きます。"
              "届かない朝は、deb2 の監視かメールが止まっています。\n")

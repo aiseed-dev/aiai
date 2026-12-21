@@ -1,0 +1,14 @@
+[Unit]
+Description=backup: on deb2, write a consistent copy of Forgejo's database for the night's backup
+# The backup machine copies /var/lib/forgejo/ at 3:00 but leaves out the live
+# database, which may be half written; it takes this copy instead.
+
+[Service]
+Type=oneshot
+User=git
+UMask=0077
+ExecStartPre=/usr/bin/install -d -m 700 /var/lib/forgejo/backup
+ExecStart=/usr/bin/sqlite3 /var/lib/forgejo/data/forgejo.db ".backup /var/lib/forgejo/backup/forgejo.db.tmp"
+ExecStart=/bin/mv /var/lib/forgejo/backup/forgejo.db.tmp /var/lib/forgejo/backup/forgejo.db
+# every run, good or not, goes into the record of backup-monitor, so the morning mail shows it
+ExecStopPost=+/bin/sh -c 'journalctl _SYSTEMD_INVOCATION_ID=$INVOCATION_ID -o cat --no-pager | { echo "%N: $SERVICE_RESULT $EXIT_STATUS"; cat; } | /usr/local/sbin/backup-monitor receive'

@@ -1,0 +1,9 @@
+[Unit]
+Description=backup: on deb2, copy Forgejo's database at 2:45, before the backup machine reads it at 3:00
+
+[Timer]
+OnCalendar=*-*-* 02:45
+Persistent=true
+
+[Install]
+WantedBy=timers.target

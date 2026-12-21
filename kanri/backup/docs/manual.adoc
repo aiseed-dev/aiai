@@ -47,13 +47,13 @@ deb2 で実行します。ファイルは GitHub の aiai から取ります。`
 [source,bash]
 ----
 cd /tmp
-for f in monitor.py backup-monitor.service backup-monitor.timer; do curl -fsSO https://raw.githubusercontent.com/aiseed-dev/aiai/main/kanri/backup/$f; done
+for f in monitor.py backup-monitor.service backup-monitor.timer backup-forgejo-db.service backup-forgejo-db.timer; do curl -fsSO https://raw.githubusercontent.com/aiseed-dev/aiai/main/kanri/backup/$f; done
 sudo install -d -m 755 /etc/backup
 echo '<名前>@aiseed.dev' | sudo tee /etc/backup/mail-to
 sudo install -m 755 monitor.py /usr/local/sbin/backup-monitor
-sudo install -m 644 backup-monitor.service backup-monitor.timer /etc/systemd/system/
+sudo install -m 644 backup-monitor.service backup-monitor.timer backup-forgejo-db.service backup-forgejo-db.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now backup-monitor.timer
+sudo systemctl enable --now backup-monitor.timer backup-forgejo-db.timer
 ----
 
 メールが届くかを試します。報告がまだ 1 つも無いので、「昨夜のバックアップがありません」が届けば、監視は動いています。
@@ -66,15 +66,16 @@ sudo systemctl start backup-monitor.service
 === 1.4 バックアップ対象ごとの鍵を作り、試す
 
 バックアップ対象(`targets.txt` の 1 行)ごとに、鍵を 1 つ作ります。鍵の名前は `ssh_config` の `Host` と同じです。今は、
-`backup-deb2-var-vmail`(メールボックス)と `backup-deb2-srv-sftp`(ファイルの共有)の 2 つです。ほかに、deb2 に報告を送る
+`backup-deb2-var-vmail`(メールボックス)、`backup-deb2-srv-sftp`(ファイルの共有)、`backup-deb2-var-lib-forgejo`(Forgejo)の 3 つです。ほかに、deb2 に報告を送る
 `backup-deb2-report` を 1 つ作ります。
 
 [source,bash]
 ----
 sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/backup-deb2-var-vmail
 sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/backup-deb2-srv-sftp
+sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/backup-deb2-var-lib-forgejo
 sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/backup-deb2-report
-sudo cat /root/.ssh/backup-deb2-var-vmail.pub /root/.ssh/backup-deb2-srv-sftp.pub /root/.ssh/backup-deb2-report.pub
+sudo cat /root/.ssh/backup-deb2-var-vmail.pub /root/.ssh/backup-deb2-srv-sftp.pub /root/.ssh/backup-deb2-var-lib-forgejo.pub /root/.ssh/backup-deb2-report.pub
 ----
 
 deb2 で、root の `authorized_keys` に、鍵ごとに 1 行を書きます。行の形は、`python3 kanri/backup/generate.py` が出します。
@@ -83,6 +84,7 @@ deb2 で、root の `authorized_keys` に、鍵ごとに 1 行を書きます。
 ----
 command="/usr/bin/rrsync -ro /var/vmail",restrict,from="<バックアップ機の IP アドレス>" <backup-deb2-var-vmail.pub の中身>
 command="/usr/bin/rrsync -ro /srv/sftp",restrict,from="<バックアップ機の IP アドレス>" <backup-deb2-srv-sftp.pub の中身>
+command="/usr/bin/rrsync -ro /var/lib/forgejo",restrict,from="<バックアップ機の IP アドレス>" <backup-deb2-var-lib-forgejo.pub の中身>
 command="/usr/local/sbin/backup-monitor receive",restrict,from="<バックアップ機の IP アドレス>" <backup-deb2-report.pub の中身>
 ----
 
@@ -92,6 +94,7 @@ command="/usr/local/sbin/backup-monitor receive",restrict,from="<バックアッ
 ----
 sudo rsync -e 'ssh -F /etc/backup/ssh_config' --list-only root@backup-deb2-var-vmail:/
 sudo rsync -e 'ssh -F /etc/backup/ssh_config' --list-only root@backup-deb2-srv-sftp:/
+sudo rsync -e 'ssh -F /etc/backup/ssh_config' --list-only root@backup-deb2-var-lib-forgejo:/
 ----
 
 `Host key verification failed` と出たら、deb2 の画面で `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` を実行して
@@ -219,6 +222,12 @@ rm ~/restore/vmail.tar
 ファイルの共有(`/srv/sftp`)を復元するときも、同じ手順で、`deb2/srv` の中の `sftp` をまとめ、deb2 の `/srv` に復元します。
 1 つのフォルダーだけなら、最後の `sftp` を `sftp/shared/<ファイルのパス>` のように替えます。復元した後、所有者とグループが
 元のとおりかを `ls -l` で見ます。
+
+Forgejo を復元するときも、同じ手順で、`deb2/var/lib` の中の `forgejo` をまとめ、`sudo systemctl stop forgejo` で止めてから deb2 の
+`/var/lib` に復元します。そのあと、`backup/forgejo.db` を `data/forgejo.db` にコピーし、`sudo chown -R git:git /var/lib/forgejo` を
+実行してから、`sudo systemctl start forgejo` で動かします。`app.ini` と鍵はバックアップしていないので、`/etc/forgejo/app.ini` が
+無くなったときは作り直します。`SECRET_KEY` が替わると、二要素認証は登録し直しになります。Forgejo の SSH の鍵が替わるので、
+`git push` のときに、ホストの鍵が変わったという警告が出ます。
 
 == 4. 設定を変更する
 

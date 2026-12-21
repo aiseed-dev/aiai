@@ -3,4 +3,5 @@
 # 変更したら python3 kanri/backup/generate.py で rsnapshot.conf を作り直す
 deb2 192.168.100.3 /var/vmail/
 deb2 192.168.100.3 /srv/sftp/
+deb2 192.168.100.3 /var/lib/forgejo/ /var/lib/forgejo/data/forgejo.db /var/lib/forgejo/data/forgejo.db-wal /var/lib/forgejo/data/forgejo.db-shm /var/lib/forgejo/data/jwt/ /var/lib/forgejo/data/actions_id_token/ /var/lib/forgejo/data/ssh/
 report deb2 192.168.100.3

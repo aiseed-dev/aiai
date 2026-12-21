@@ -1,12 +1,12 @@
 = メールのバックアップ 設計書
 :日付: 2026-12-08
-:対象: kanri/backup/ の targets.txt、generate.py、rsnapshot.conf、ssh_config、backup-*.service、backup-*.timer、verify.py、poweroff、notify、monitor.py、docs/manual.adoc
+:対象: kanri/backup/ の targets.txt、generate.py、rsnapshot.conf、ssh_config、backup-*.service、backup-*.timer(deb2 の backup-forgejo-db を含む)、verify.py、poweroff、notify、monitor.py、docs/manual.adoc
 :toc:
 :toc-title: 目次
 
 == 1. 目的
 
-deb2 のメールボックス(`/var/vmail`)とファイルの共有(`/srv/sftp`)が、ディスクの故障、誤った削除、乗っ取りで無くなった
+deb2 のメールボックス(`/var/vmail`)、ファイルの共有(`/srv/sftp`)、Forgejo(`/var/lib/forgejo`)が、ディスクの故障、誤った削除、乗っ取りで無くなった
 ときに、復元できるようにします。侵入されないことだけを目指すのではなく、侵入されても、すぐに元に戻せることを目指します。
 そのため、バックアップは、deb2 に侵入した人にも消せない所に置きます。
 要るのは 3 つです。
@@ -43,9 +43,11 @@ debpc と deb2 の 22 番ポートだけです。
 
 [cols="1,3",options="header"]
 |===
-|バックアップする |`/var/vmail/`(Dovecot のメールボックス)、`/srv/sftp/`(link:../../file-share/[ファイルの共有])
+|バックアップする |`/var/vmail/`(Dovecot のメールボックス)、`/srv/sftp/`(link:../../file-share/[ファイルの共有])、`/var/lib/forgejo/`
+(Forgejo のリポジトリと添付。データベースは、書き込み中の物ではなく、deb2 の `backup-forgejo-db` が 2:45 に `sqlite3 .backup` で
+`/var/lib/forgejo/backup/forgejo.db` に書き出した物)
 |バックアップしない |DKIM の秘密鍵(`/etc/opendkim`)、ユーザーのパスワードのハッシュ(`/etc/dovecot/users`)、証明書の鍵
-(`/etc/letsencrypt`)。どれも作り直せます。バックアップのディスクは暗号化しないので、秘密の値を置きません
+(`/etc/letsencrypt`)、Forgejo の `app.ini`(`SECRET_KEY` がある)と鍵(`data/jwt`、`data/actions_id_token`、`data/ssh`)。どれも作り直せます。バックアップのディスクは暗号化しないので、秘密の値を置きません
 |===
 
 メールボックスは Maildir で、1 通が 1 つのファイルです。書き込み中のメールは `tmp/` にあり、書き終わってから `new/` に
