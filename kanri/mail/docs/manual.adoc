@@ -88,12 +88,12 @@ sudo postqueue -f
 
 == 4. ユーザー
 
-メールアドレスは、deb2 の `mail-user` で作成、パスワードの再設定、削除をします。`taro@aiseed.dev` は架空のアドレスです。
-実行するときは、対象のアドレスに替えます。
+メールアドレスは、deb2 の `mail-user` で作成、パスワードの再設定、削除をします。`<名前>` を、作る名前に
+替えて実行します。`<` と `>` も消します。替えずに実行すると、形式が違うというエラーになり、何も作りません。
 
 [source,bash]
 ----
-sudo mail-user add taro@aiseed.dev
+sudo mail-user add '<名前>@aiseed.dev'
 ----
 
 [cols="2,3"]
