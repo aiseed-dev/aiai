@@ -71,10 +71,10 @@ sudo systemctl start backup-monitor.service
 
 [source,bash]
 ----
-sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/backup-deb2-var-vmail
-sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/backup-deb2-srv-sftp
-sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/backup-deb2-var-lib-forgejo
-sudo ssh-keygen -t ed25519 -N '' -f /root/.ssh/backup-deb2-report
+sudo ssh-keygen -t ecdsa -b 384 -N '' -f /root/.ssh/backup-deb2-var-vmail
+sudo ssh-keygen -t ecdsa -b 384 -N '' -f /root/.ssh/backup-deb2-srv-sftp
+sudo ssh-keygen -t ecdsa -b 384 -N '' -f /root/.ssh/backup-deb2-var-lib-forgejo
+sudo ssh-keygen -t ecdsa -b 384 -N '' -f /root/.ssh/backup-deb2-report
 sudo cat /root/.ssh/backup-deb2-var-vmail.pub /root/.ssh/backup-deb2-srv-sftp.pub /root/.ssh/backup-deb2-var-lib-forgejo.pub /root/.ssh/backup-deb2-report.pub
 ----
 

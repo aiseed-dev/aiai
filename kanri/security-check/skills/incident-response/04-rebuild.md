@@ -37,7 +37,7 @@
 
 ```
 [変える] 人(自分の端末で)
-ssh-keygen -t ed25519 -C '<人>-<作った日>'
+ssh-keygen -t ecdsa -b 384 -C '<人>-<作った日>'
                                     # パスフレーズをつける。秘密鍵は端末から出さない
 [変える] 人(読んで確かめてから。サーバーの上で、公開鍵を一行ずつ足す)
 sudo install -o <人> -g <人> -m 600 /dev/null /home/<人>/.ssh/authorized_keys

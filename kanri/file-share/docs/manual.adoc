@@ -202,7 +202,7 @@ sudo mount /srv/sftp/dev/log
 
 [source,bash]
 ----
-ssh-keygen -t ed25519 -f ~/.ssh/aiseed-file-share
+ssh-keygen -t ecdsa -b 384 -f ~/.ssh/aiseed-file-share
 ----
 
 できた 2 つのうち、`aiseed-file-share.pub`(公開鍵)だけを管理者に渡します。`.pub` の付かない方は、
