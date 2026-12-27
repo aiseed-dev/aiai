@@ -70,5 +70,10 @@ class DateTest(unittest.TestCase):
         self.assertEqual([d for _, _, d in sources("https://www.nta.go.jp/a\n")], [None])
 
 
+class FetchTest(unittest.TestCase):
+    def test_an_unreadable_url_is_reported_not_raised(self):
+        self.assertEqual(kakunin.fetch("https://x[y"), ("ValueError", "https://x[y"))
+
+
 if __name__ == "__main__":
     unittest.main()

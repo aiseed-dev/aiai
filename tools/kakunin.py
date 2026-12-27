@@ -94,8 +94,8 @@ def fetch(url):
         except Exception as e:
             return type(e).__name__, url
         return (200 if code == 1 else f"DOI が見つからない({code})"), url
-    req = urllib.request.Request(url, headers={"User-Agent": "aiai-kakunin/1 (checking sources)"})
-    try:
+    try:  # a URL that cannot be read (such as "https://x[y") raises here
+        req = urllib.request.Request(url, headers={"User-Agent": "aiai-kakunin/1 (checking sources)"})
         with urllib.request.urlopen(req, timeout=20) as r:
             return r.status, r.geturl()
     except urllib.error.HTTPError as e:
