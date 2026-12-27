@@ -14,9 +14,8 @@
 | `naosu.py` | 記録のまとめを AI の CLI に読ませ、ページを直させ、`kaiseki/YYYY-MM-DD` の枝にコミットする。取り込む(`--merge`)、捨てる(`--drop`)。標準ライブラリだけ |
 | `kiroku.adoc` | 直し方の記録。`naosu.py` が足し、https://aiai.aiseed.dev/kaiseki/kiroku.html に出る |
 
-`kaiseki.js`、`server.py`、`test_server.py` の 3 つは、aiseed-dev/aiai-tools の `kaiseki/` をそのまま写した物です(`kaiseki.js` はコミット e3e2d58、
-`server.py` と `test_server.py` はコミット f39a9a9)。ページのスクリプトと受け口は aiai-tools で作るので、直すときは aiai-tools を
-直してから写します。
+`kaiseki.js`、`server.py`、`test_server.py` の 3 つは、aiseed-dev/aiai-tools の `kaiseki/` をそのまま写した物です(コミット 06aac0d)。
+ページのスクリプトと受け口は aiai-tools で作るので、直すときは aiai-tools を直してから写します。
 
 ## aiai.aiseed.dev での使い方
 

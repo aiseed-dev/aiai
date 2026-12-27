@@ -67,7 +67,10 @@
     return OWN.some(function (d) { return host === d || host.endsWith("." + d); });
   }
 
-  // An ID carried here from another of our sites, by a link (#kaiseki_id=)
+  // An ID carried here from another of our sites, by a link (#kaiseki_id=).
+  // Taken only when the browser says the visit came from one of our sites: a link
+  // made by someone else could carry an ID they know, and /v1/mine would then show
+  // them this person's records. An ID already here stays, so it can still be deleted.
   (function adopt() {
     const url = new URL(location.href);
     const hash = new URLSearchParams(url.hash.slice(1));
@@ -76,7 +79,7 @@
     hash.delete(PARAM);
     url.hash = hash.toString();
     history.replaceState(history.state, "", url.toString());
-    if (!NOASK && UUID.test(vid) && cookie(CHOICE) !== "no") {
+    if (!NOASK && UUID.test(vid) && own(refHost()) && !cookie(NAME) && cookie(CHOICE) !== "no") {
       setCookie(CHOICE, "yes", YEAR);
       setCookie(NAME, vid, YEAR);
     }
