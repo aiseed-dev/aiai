@@ -1,0 +1,18 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="ja"><meta charset="utf-8"><title>frame</title>
+<style>
+*{box-sizing:border-box}body{margin:0;width:1280px;height:720px;overflow:hidden;background:#dfe7ee;font-family:"BIZ UDPGothic",sans-serif;color:#14202b}
+#c{position:absolute;left:0;top:0;width:1280px;height:608px}
+#title{position:absolute;left:28px;top:20px;background:#0a2645;color:#fff;border-radius:6px;padding:7px 16px;font-size:24px;font-weight:700}
+#note{position:absolute;right:32px;top:24px;background:#fff;border:2px solid #c4ced8;border-left:9px solid #d2452f;border-radius:6px;padding:14px 24px;font-size:30px;line-height:1.5}
+#note div:last-child{font-weight:700}
+#caption{position:absolute;left:0;right:0;bottom:0;height:112px;background:#0a2645;color:#fff;font-size:45px;font-weight:700;display:flex;align-items:center;justify-content:center;white-space:nowrap}
+#fade{position:absolute;left:0;top:0;width:1280px;height:608px;background:#dfe7ee}
+#end{position:absolute;inset:0;background:#0a2645;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;text-align:center}
+#end b{font-size:58px}#end span{font-size:30px;color:#bcd6f0}
+[hidden]{display:none!important}
+</style>
+<canvas id="c" width="1280" height="608"></canvas><div id="fade"></div>
+<div id="title"></div><div id="note"></div><div id="caption"></div><div id="end"></div>
+<script src="three.min.js"></script><script src="scene.js"></script>

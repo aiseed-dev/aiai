@@ -154,6 +154,29 @@ def shoot(work, video, only):
     print(f"{video['id']}: {len(only) or len(pictures)} pictures")
 
 
+def ffmpeg(*args):
+    subprocess.run([FFMPEG, "-y", "-loglevel", "error", *args], check=True)
+
+
+def encode(pictures, work, vid, total, x264):
+    """The mp4 out of the pictures (ffmpeg's input arguments) and the voice."""
+    ffmpeg(*pictures, "-i", str(work / f"{vid}.wav"),
+           "-vf", f"fps={FPS},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-af", f"loudnorm=I=-18:TP=-2:LRA=11,aresample={RATE}",
+           "-c:v", "libx264", *x264, "-threads", "8", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+           "-c:a", "aac", "-b:a", "96k", "-map_metadata", "-1", "-t", f"{total:.3f}", "-movflags", "+faststart", str(work / f"{vid}.mp4"))
+
+
+def cover(picture, work, vid):
+    ffmpeg("-i", str(picture), "-q:v", "3", str(work / f"{vid}.jpg"))
+
+
+def captions(work, video, times):
+    def clock(t):
+        return f"{int(t // 3600):02d}:{int(t // 60) % 60:02d}:{t % 60:06.3f}"
+    (work / f"{video['id']}.vtt").write_text("WEBVTT\n\n" + "\n".join(
+        f"{clock(c['start'])} --> {clock(c['end'])}\n{x['caption']}\n" for c, x in zip(times["cues"], video["lines"])), encoding="utf-8")
+
+
 def join(work, video):
     vid = video["id"]
     times = json.loads((work / f"{vid}.times.json").read_text(encoding="utf-8"))
@@ -164,16 +187,10 @@ def join(work, video):
             rows.append(f"file '{work / vid / f'p{i:04d}.png'}'\nduration {(frames[i + 1] - frames[i]) / FPS:.6f}\n")
     rows.append(rows[-1].split("\n")[0] + "\n")
     (work / f"{vid}.txt").write_text("".join(rows), encoding="utf-8")
-    run = lambda *a: subprocess.run([FFMPEG, "-y", "-loglevel", "error", *a], check=True)  # noqa: E731
-    run("-f", "concat", "-safe", "0", "-i", str(work / f"{vid}.txt"), "-i", str(work / f"{vid}.wav"),
-        "-vf", f"fps={FPS},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-af", f"loudnorm=I=-18:TP=-2:LRA=11,aresample={RATE}",
-        "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-tune", "animation", "-threads", "4", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-        "-c:a", "aac", "-b:a", "96k", "-map_metadata", "-1", "-t", f"{times['total']:.3f}", "-movflags", "+faststart", str(work / f"{vid}.mp4"))
-    cover = round(video.get("cover", 5) * FPS)
-    run("-i", str(work / vid / f"p{max(i for i, f in enumerate(frames[:-1]) if f <= cover):04d}.png"), "-q:v", "3", str(work / f"{vid}.jpg"))
-    clock = lambda t: f"{int(t // 3600):02d}:{int(t // 60) % 60:02d}:{t % 60:06.3f}"  # noqa: E731
-    (work / f"{vid}.vtt").write_text("WEBVTT\n\n" + "\n".join(
-        f"{clock(c['start'])} --> {clock(c['end'])}\n{x['caption']}\n" for c, x in zip(times["cues"], video["lines"])), encoding="utf-8")
+    encode(["-f", "concat", "-safe", "0", "-i", str(work / f"{vid}.txt")], work, vid, times["total"], ["-preset", "medium", "-crf", "20", "-tune", "animation"])
+    second = round(video.get("cover", 5) * FPS)
+    cover(work / vid / f"p{max(i for i, f in enumerate(frames[:-1]) if f <= second):04d}.png", work, vid)
+    captions(work, video, times)
     print(f"{vid}.mp4: {round(times['total'])} s, {(work / f'{vid}.mp4').stat().st_size // 1024} KB")
 
 
