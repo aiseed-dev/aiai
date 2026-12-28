@@ -6,7 +6,7 @@
 
 == 1. 目的
 
-deb2 のメールボックス(`/var/vmail`)、ファイルの共有(`/srv/sftp`)、Forgejo(`/var/lib/forgejo`)が、ディスクの故障、誤った削除、乗っ取りで無くなった
+deb2 のメールボックス(`/var/vmail`)、ファイルの共有(`/srv/sftp`)、Forgejo(`/var/lib/forgejo`)、weather の観測データが、ディスクの故障、誤った削除、乗っ取りで無くなった
 ときに、復元できるようにします。侵入されないことだけを目指すのではなく、侵入されても、すぐに元に戻せることを目指します。
 そのため、バックアップは、deb2 に侵入した人にも消せない所に置きます。
 要るのは 3 つです。
@@ -45,8 +45,10 @@ debpc と deb2 の 22 番ポートだけです。
 |===
 |バックアップする |`/var/vmail/`(Dovecot のメールボックス)、`/srv/sftp/`(link:../../file-share/[ファイルの共有])、`/var/lib/forgejo/`
 (Forgejo のリポジトリと添付。データベースは、書き込み中の物ではなく、deb2 の `backup-forgejo-db` が 2:45 に `sqlite3 .backup` で
-`/var/lib/forgejo/backup/forgejo.db` に書き出した物)
-|バックアップしない |DKIM の秘密鍵(`/etc/opendkim`)、ユーザーのパスワードのハッシュ(`/etc/dovecot/users`)、証明書の鍵
+`/var/lib/forgejo/backup/forgejo.db` に書き出した物)、`/home/dev/dev/weather/WeatherStatic/`(weather の観測データ。取り直せない
+1 時間ごと、10 分ごとの値がある。`store/` は書き込み中のことがあるので、復元には、weather の道具がそろえて写した `hikae/` を使う)
+|バックアップしない |weather の `public/`、`dist/`、`.venv/`(作り直せる物)と `store/weather.sqlite-shm`(SQLite が作り直す物)。
+DKIM の秘密鍵(`/etc/opendkim`)、ユーザーのパスワードのハッシュ(`/etc/dovecot/users`)、証明書の鍵
 (`/etc/letsencrypt`)、Forgejo の `app.ini`(`SECRET_KEY` がある)と鍵(`data/jwt`、`data/actions_id_token`、`data/ssh`)。どれも作り直せます。バックアップのディスクは暗号化しないので、秘密の値を置きません
 |===
 

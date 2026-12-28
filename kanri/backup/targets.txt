@@ -4,4 +4,5 @@
 deb2 192.168.100.3 /var/vmail/
 deb2 192.168.100.3 /srv/sftp/
 deb2 192.168.100.3 /var/lib/forgejo/ /var/lib/forgejo/data/forgejo.db /var/lib/forgejo/data/forgejo.db-wal /var/lib/forgejo/data/forgejo.db-shm /var/lib/forgejo/data/jwt/ /var/lib/forgejo/data/actions_id_token/ /var/lib/forgejo/data/ssh/
+deb2 192.168.100.3 /home/dev/dev/weather/WeatherStatic/ /home/dev/dev/weather/WeatherStatic/public/ /home/dev/dev/weather/WeatherStatic/dist/ /home/dev/dev/weather/WeatherStatic/.venv/ /home/dev/dev/weather/WeatherStatic/store/weather.sqlite-shm
 report deb2 192.168.100.3

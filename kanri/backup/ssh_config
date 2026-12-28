@@ -18,6 +18,12 @@ Host backup-deb2-var-lib-forgejo
     IdentityFile /root/.ssh/backup-deb2-var-lib-forgejo
     IdentitiesOnly yes
 
+Host backup-deb2-home-dev-dev-weather-WeatherStatic
+    HostName 192.168.100.3
+    User root
+    IdentityFile /root/.ssh/backup-deb2-home-dev-dev-weather-WeatherStatic
+    IdentitiesOnly yes
+
 Host backup-deb2-report
     HostName 192.168.100.3
     User root
