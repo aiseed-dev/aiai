@@ -1,0 +1,83 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- One picture of a video, drawn from a state by draw(); see make.py for the states. -->
+<html lang="ja"><meta charset="utf-8"><title>frame</title>
+<style>
+*{box-sizing:border-box}body{margin:0;width:1280px;height:720px;overflow:hidden;background:#e8edf2;font-family:"BIZ UDPGothic",sans-serif;color:#14202b}
+#top{position:absolute;left:0;right:0;top:0;height:60px;padding:0 28px;display:flex;align-items:center;gap:20px;font-size:26px;font-weight:700}
+#top span{background:#0a2645;color:#fff;border-radius:6px;padding:5px 14px;font-size:22px}
+#term{position:absolute;left:24px;right:24px;top:62px;height:530px;background:#14202b;border-radius:10px;overflow:hidden}
+#rows{position:absolute;left:20px;right:0;top:13px;height:504px;overflow:hidden}
+#text{position:absolute;left:0;bottom:0;right:0;font:34px/42px "Noto Sans Mono CJK JP",monospace;color:#f2f6fa;white-space:pre}
+#text.fits{top:0;bottom:auto}
+.p{color:#8fd694}.cur{display:inline-block;width:17px;height:34px;background:#f2f6fa;vertical-align:-5px}
+.b{font-weight:700}.c31{color:#ff9d94}.c32{color:#8fe39a}.c33{color:#f2cf6b}.c34{color:#8ec5ff}.c36{color:#7fdce6}
+/* the letters' own box is taller than a row, so the frame is drawn a little inside it */
+.box{position:absolute;border:3px solid #ffcf3f;border-radius:6px}
+#card{position:absolute;left:24px;right:24px;top:62px;height:530px;background:#fff;border:2px solid #c4ced8;border-radius:10px;display:flex;flex-direction:column;justify-content:center;gap:28px;padding:0 90px;font-size:48px}
+#card b{font-size:56px;color:#0a4a8f;margin-bottom:10px}#card div{white-space:pre}#card div:last-child{font-weight:700}
+#key{position:absolute;right:56px;top:500px;background:#fff;border:3px solid #14202b;border-bottom-width:9px;border-radius:12px;padding:8px 28px;font-size:34px;font-weight:700}
+#caption{position:absolute;left:0;right:0;bottom:0;height:112px;background:#0a2645;color:#fff;font-size:45px;font-weight:700;display:flex;align-items:center;justify-content:center;white-space:nowrap}
+#end{position:absolute;inset:0;background:#0a2645;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;text-align:center}
+#end b{font-size:56px}#end span{font-size:32px;color:#bcd6f0}
+[hidden]{display:none!important}
+</style>
+<div id="top"><span id="n"></span><div id="title"></div></div>
+<div id="term"><div id="rows"><div id="text"></div></div></div><div id="card"></div><div id="key"></div><div id="caption"></div><div id="end"></div>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+
+// The colours the commands really sent (SGR codes) become spans
+function coloured(text) {
+  const out = el('span', undefined, 'out'); let cls = [];
+  for (const part of text.split(/(\x1b\[[0-9;]*[mK])/)) {
+    const m = part.match(/^\x1b\[([0-9;]*)([mK])$/);
+    if (!m) { if (part) out.append(el('span', part, cls.join(' '))); continue; }
+    if (m[2] === 'K') continue;
+    for (const c of (m[1] || '0').split(';')) {
+      if (+c === 0) cls = []; else if (+c === 1) cls.push('b'); else cls = cls.filter(x => x === 'b').concat('c' + c);
+    }
+  }
+  return out;
+}
+
+function rangeOf(root, text) { // the last place the text appears
+  const nodes = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let all = '';
+  while (w.nextNode()) { nodes.push([all.length, w.currentNode]); all += w.currentNode.data; }
+  const at = all.lastIndexOf(text); if (at < 0) return null;
+  const find = i => { const [s, n] = nodes.filter(([s]) => s <= i).pop(); return [n, i - s]; };
+  const r = document.createRange(), [a, ai] = find(at), [b, bi] = find(at + text.length - 1);
+  r.setStart(a, ai); r.setEnd(b, bi + 1); return r;
+}
+
+function draw(s) {
+  $('n').textContent = s.series; $('title').textContent = s.title;
+  $('caption').textContent = s.caption || ''; $('caption').hidden = !s.caption;
+  $('key').hidden = !s.key; $('key').textContent = s.key || '';
+  $('end').hidden = !s.end; $('end').replaceChildren(...(s.end || []).map((t, i) => el(i ? 'span' : 'b', t)));
+  $('card').hidden = !s.card; $('card').replaceChildren(...(s.card || []).map((t, i) => el(i ? 'div' : 'b', t)));
+  const t = $('text'); t.replaceChildren(); $('term').querySelectorAll('.box').forEach(b => b.remove());
+  let last = null;
+  for (const d of s.done) {
+    t.append(el('span', d.prompt, 'p'), d.cmd + '\n');
+    if (d.out) { last = coloured(d.out); t.append(last, '\n'); }
+  }
+  const p = el('span', s.prompt || '', 'p');
+  if (s.prompt !== null) t.append(p, s.typed, el('span', undefined, 'cur'));
+  t.className = 'fits'; if (t.scrollHeight > 504) t.className = '';
+  if (s.mark && !s.card) {
+    let r;
+    if (s.mark === 'OUT') { r = document.createRange(); r.selectNodeContents(last); }
+    else if (s.mark === 'PROMPT') { r = document.createRange(); r.selectNodeContents(p); }
+    else r = rangeOf(t, s.mark);
+    if (!r) throw new Error('nothing to mark: ' + s.mark);
+    const a = r.getBoundingClientRect(), o = $('term').getBoundingClientRect(), b = el('div', undefined, 'box');
+    Object.assign(b.style, { left: a.left - o.left - 7 + 'px', top: a.top - o.top + 3 + 'px', width: a.width + 14 + 'px', height: a.height - 5 + 'px' });
+    $('term').append(b);
+    if (a.top < o.top || a.bottom > o.bottom) throw new Error('the mark is off the screen: ' + s.mark);
+  }
+  const wide = [$('caption'), $('card'), t].filter(e => !e.hidden && e.scrollWidth > e.clientWidth);
+  if (wide.length) throw new Error('too wide: ' + s.caption + ' ' + wide.map(e => e.id));
+}
+</script>
