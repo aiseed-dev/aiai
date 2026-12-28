@@ -4,7 +4,7 @@
 
     python3 exam/video/build.py voice  <work folder> <id>               (VOICEVOX has to be running)
     python3 exam/video/build.py stills <work folder> <id> [second ...]  one picture per line, or of those seconds
-    python3 exam/video/build.py frames <work folder> <id>               every frame (CHROMES=8 at a time)
+    python3 exam/video/build.py frames <work folder> <id>               every frame (CHROMES=4 at a time)
     python3 exam/video/build.py join   <work folder> <id>               <work>/<id>.mp4, .jpg and .vtt (ffmpeg, or its path in FFMPEG)
 
 The voice comes from linux/video/make.py, which this file shares.
@@ -37,7 +37,7 @@ def main():
     if len(times["cues"]) != len(video["lines"]):
         raise SystemExit("the script changed after the voice was made: run voice again")
     movie = {"title": video["title"], "voice": script.VOICE["name"], "sources": video["sources"], "end": times["end"], "total": times["total"],
-             "lines": [{**{k: x[k] for k in ("caption", "scene", "note") if k in x}, "start": c["start"], "end": c["end"]} for x, c in zip(video["lines"], times["cues"])]}
+             "lines": [{**{k: x[k] for k in ("caption", "scene", "note", "step") if k in x}, "start": c["start"], "end": c["end"]} for x, c in zip(video["lines"], times["cues"])]}
     folder = work / vid
     if what in ("stills", "frames"):
         (work / f"{vid}.movie.json").write_text(json.dumps(movie, ensure_ascii=False), encoding="utf-8")
@@ -46,7 +46,7 @@ def main():
             seconds = sys.argv[4:] or [f"{c['start'] + (c['end'] - c['start']) * .8:.2f}" for c in times["cues"]] + [f"{times['total'] - 1:.2f}"]
         for old in folder.glob("s*.jpg" if seconds else "f*.jpg"):
             old.unlink()
-        subprocess.run(["node", str(HERE / "shoot3d.mjs"), str(work / f"{vid}.movie.json"), str(folder), os.environ.get("CHROMES", "8"), *seconds], check=True)
+        subprocess.run(["node", str(HERE / "shoot3d.mjs"), str(work / f"{vid}.movie.json"), str(folder), os.environ.get("CHROMES", "4"), *seconds], check=True)
         return None
     want, have = int(times["total"] * FPS + .5), len(list(folder.glob("f*.jpg")))  # rounds like Math.round in shoot3d.mjs
     if want != have:

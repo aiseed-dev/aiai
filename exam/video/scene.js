@@ -53,7 +53,7 @@ function person(o = {}) {
   }
   const mouth = put(head, new THREE.TorusGeometry(.024, .0035, 8, 20, Math.PI), mat('#a4553f'), 0, .088, .131); mouth.rotation.z = Math.PI; mouth.scale.y = .22;
   if (o.standing) {
-    for (const s of [-1, 1]) { rod(g, trousers, V(s * .085, .94, 0), V(s * .095, .1, 0), .07); const f = box(g, dark, .1, .07, .24, s * .095, .035, .04); f.castShadow = true; }
+    for (const s of [-1, 1]) { const leg = new THREE.Group(); leg.position.set(s * .085, .94, 0); g.add(leg); (g.legs = g.legs || []).push(leg); rod(leg, trousers, V(0, 0, 0), V(s * .01, -.84, 0), .07); box(leg, dark, .1, .07, .24, s * .01, -.905, .04); }
     for (const s of [-1, 1]) if (!o.arms) { rod(g, shirt, V(s * .2, 1.48, 0), V(s * .25, 1.2, .02), .045); rod(g, sk, V(s * .25, 1.2, .02), V(s * .24, .98, .1), .035); }
   } else {
     for (const s of [-1, 1]) { rod(g, trousers, V(s * .09, .52, .02), V(s * .1, .5, .4), .075); rod(g, trousers, V(s * .1, .5, .4), V(s * .1, .08, .4), .06); box(g, dark, .1, .07, .22, s * .1, .035, .45); }
@@ -77,8 +77,9 @@ function desk(p, x, z) {
   for (const a of [-.32, .32]) for (const b of [.31, .69]) rod(g, steel, V(a, .73, b), V(a, .01, b), .014);
   const s = put(g, new THREE.PlaneGeometry(.21, .297), paperMat, -.05, .7705, .5); s.rotation.set(-Math.PI / 2, 0, Math.PI); s.castShadow = false; return g;
 }
+const rooms = []; // only the one the camera is in is drawn
 function room(x, w, d, wall = '#e9eef2') {
-  const g = new THREE.Group(); g.position.x = x; scene.add(g);
+  const g = new THREE.Group(); g.position.x = x; scene.add(g); rooms.push(g);
   const f = put(g, new THREE.PlaneGeometry(w, d), mat('#cdb693')); f.rotation.x = -Math.PI / 2;
   if (wall) { box(g, mat(wall), w, 3.4, .1, 0, 1.7, d / 2); box(g, mat(wall), .1, 3.4, d, -w / 2, 1.7, 0); }
   return g;
@@ -176,6 +177,7 @@ const SHOTS = {
   turn: [V(180.4, 1.9, -4.6), V(180, 1.2, 1.5), V(179.7, 1.75, -3.4), V(179.7, 1.25, 1.8)],
 };
 
+const ACTS = {}; // what moves in the scenes of scenes23.js: name -> function({t, s, len, k, at, since})
 let GROUPS; // the runs of lines that share a scene
 function plan() {
   GROUPS = []; MOVIE.lines.forEach((l, i) => { const g = GROUPS[GROUPS.length - 1]; if (g && g.scene === l.scene) { g.end = l.end; g.lines.push(i); } else GROUPS.push({ scene: l.scene, start: l.start, end: l.end, lines: [i] }); });
@@ -196,7 +198,7 @@ window.FRAME = t => {
 
   const [p0, a0, p1, a1] = SHOTS[scn]; camera.position.lerpVectors(p0, p1, k); camera.lookAt(a0.clone().lerp(a1, k));
   camera.near = scn === 'ear' || scn === 'glasses' || scn === 'implant' ? .01 : .1; camera.updateProjectionMatrix();
-  const cx = camera.position.x > 15 ? Math.round(camera.position.x / 30) * 30 : 0; sun.position.set(cx - 5, 9, -6); sun.target.position.set(cx, 0, 0);
+  const cx = camera.position.x > 15 ? Math.round(camera.position.x / 30) * 30 : 0; sun.position.set(cx - 5, 9, -6); sun.target.position.set(cx, 0, 0); rooms.forEach(r => { r.visible = r.position.x === cx; });
 
   for (const p of people) { const w = Math.sin(t * .7 + p.phase); p.head.rotation.set(.42 + .05 * w, .1 * Math.sin(t * .43 + p.phase * 2), 0); }
   if (scn === 'hero' || scn === 'ear') hero.head.rotation.set(scn === 'ear' ? 0 : .3, scn === 'ear' ? 0 : -.05, 0);
@@ -231,6 +233,7 @@ window.FRAME = t => {
     doorB.children[1].rotation.y = 0; const open = smooth(.4, 2.4, at(2)); doorB.children[1].position.x = open * .62; doorB.children[1].scale.x = 1 - .85 * open; doorB.children[3].material.opacity = clamp(1 - open * 4); doorB.children[0].material = open > .02 ? LIGHT : dark; doorB.children[2].visible = open < .05;
     if (open > 0) thinker.position.z = mix(-.4, .9, open), thinker.position.x = mix(0, -1.0, open);
   }
+  if (ACTS[scn]) ACTS[scn]({ t, s, len, k, at, since: (name, other = -1) => { const i = g.lines.find(i => MOVIE.lines[i].step === name); return i === undefined ? other : t - MOVIE.lines[i].start; } });
   renderer.render(scene, camera);
 };
 const LIGHT = new THREE.MeshBasicMaterial({ color: colour('#fff3cf') });

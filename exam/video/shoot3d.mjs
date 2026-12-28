@@ -19,7 +19,7 @@ async function worker() {
     await cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
     await cmd('Page.navigate', { url: pathToFileURL(path.join(import.meta.dirname, 'scene.html')).href });
     for (let i = 0; i < 150 && !(await run('document.readyState === "complete"').catch(() => false)); i++) await sleep(100);
-    await run(`window.MOVIE = ${JSON.stringify(movie)}; typeof FRAME === "function" || (() => { throw new Error("scene.js did not load") })()`);
+    await run(`window.MOVIE = ${JSON.stringify(movie)}; typeof FRAME === "function" && typeof READY !== "undefined" || (() => { throw new Error("scene.js did not load") })()`);
     while (next < frames.length) {
       const i = frames[next++]; await run(`FRAME(${i / FPS})`);
       const r = await cmd('Page.captureScreenshot', { format: 'jpeg', quality: 94 }); fs.writeFileSync(path.join(out, `${only.length ? 's' : 'f'}${String(i).padStart(5, '0')}.jpg`), Buffer.from(r.data, 'base64'));
