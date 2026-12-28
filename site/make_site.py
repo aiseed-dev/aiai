@@ -912,6 +912,11 @@ def main():
     docs = os.path.dirname(MANUAL)
     for path, text in shoukai_pages(shoukai).items():
         write(os.path.join(OUT, path), text)
+    if os.path.isdir(os.path.join(SHOUKAI, "images")):
+        shutil.copytree(os.path.join(SHOUKAI, "images"), os.path.join(OUT, "shoukai", "images"))
+    # the manual of OfficePress: built by OfficePress itself from office's officepress/docs/manual/ja, kept as it is
+    if os.path.isdir(os.path.join(HERE, "officepress")):
+        shutil.copytree(os.path.join(HERE, "officepress"), os.path.join(OUT, "officepress"))
     if os.path.exists(os.path.join(docs, "manual.pdf")):
         os.makedirs(os.path.join(OUT, "tsukaikata"), exist_ok=True)
         shutil.copyfile(os.path.join(docs, "manual.pdf"), os.path.join(OUT, "tsukaikata", "manual.pdf"))

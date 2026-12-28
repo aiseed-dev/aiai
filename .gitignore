@@ -41,3 +41,9 @@ nougyou/keikaku/経営計画の結果.adoc
 # The pictures of the example app made with aiai (kanri/attacks)
 !kanri/attacks/docs/images/
 !kanri/attacks/docs/images/*.png
+# The pictures of the introductions (shoukai/)
+!shoukai/images/
+!shoukai/images/*.png
+# The manual of OfficePress, built by OfficePress (site/officepress/)
+!site/officepress/images/
+!site/officepress/images/*.png

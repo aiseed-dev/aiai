@@ -1,0 +1,42 @@
+/* officework が書き出した見た目。本文(HTML)は触らずに、ここだけ直せます */
+body { font-size:10.5pt }
+@media print { .pagebreak { break-before: page } }
+img { max-width: 100% }
+.st-表題 { font-size:20pt; font-weight:bold; margin-bottom:10pt }
+h2 { font-size:16pt; font-weight:bold }
+h3 { font-size:13pt; font-weight:bold }
+h4 { font-size:11.5pt; font-weight:bold }
+blockquote { font-style:italic; color:#444444 }
+.st-行間詰め { line-height:1 }
+.st-副題 { font-size:14pt; color:#595959 }
+.st-明確な引用 { font-style:italic; color:#0F4761; text-align:center; margin-top:18pt; margin-bottom:18pt }
+.st-註記 { font-weight:bold; background:#FFF6E0 }
+.st-ヒント { font-weight:bold; background:#E8F6EC }
+.st-重要 { font-weight:bold; background:#FFF0F0 }
+.st-警告 { font-weight:bold; color:#9C2B2B; background:#FFF0F0 }
+.st-注意 { font-weight:bold; background:#FFF6E0 }
+.st-ブロックの区切り { color:#8A8A8A }
+.st-ブロックの中 { font-family:"Noto Sans Mono CJK JP" }
+.st-コードブロック { font-family:"Noto Sans Mono CJK JP"; background:#F4F6F8 }
+.st-字のまま出すブロック { font-family:"Noto Sans Mono CJK JP" }
+.st-字下げ { font-family:"Noto Sans Mono CJK JP" }
+.st-そのまま通すブロック { font-family:"Noto Sans Mono CJK JP"; color:#8A8A8A }
+.st-例のブロック { background:#FBFBF3 }
+.st-サイドバー { background:#EEF3F6 }
+.st-詩のブロック { font-style:italic }
+.st-註記のブロック { background:#FFF6E0 }
+.st-ヒントのブロック { background:#E8F6EC }
+.st-重要のブロック { background:#FFF0F0 }
+.st-警告のブロック { color:#9C2B2B; background:#FFF0F0 }
+.st-注意のブロック { background:#FFF6E0 }
+.st-等幅 { font-family:"Noto Sans Mono CJK JP" }
+.st-ブロックの題 { font-weight:bold; color:#444444 }
+.st-説明のリスト { font-weight:bold }
+.st-取り込み { font-style:italic; color:#8A8A8A }
+.st-チェック { color:#1B6E3C }
+.st-見出し4 { font-size:11pt; font-weight:bold }
+.st-見出し5 { font-size:10.5pt; font-weight:bold }
+.st-見出し6 { font-size:10.5pt; font-weight:bold; color:#595959 }
+.st-指定の行 { color:#8A8A8A }
+.st-横の区切り線 { color:#8A8A8A }
+.st-覚え書き { font-style:italic; color:#9AA0A6 }

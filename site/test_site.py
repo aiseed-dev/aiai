@@ -168,6 +168,18 @@ class BuildTest(unittest.TestCase):
                 self.assertIn('<ol class="toc">', shoukai)
                 self.assertIn("<h1>", shoukai)
                 self.assertNotIn("^[", shoukai)
+            for name in os.listdir(os.path.join(out, "shoukai")):  # every picture of an introduction is there
+                if name.endswith(".html"):
+                    with open(os.path.join(out, "shoukai", name), encoding="utf-8") as f:
+                        for src in re.findall(r'<img src="(images/[^"]+)"', f.read()):
+                            self.assertTrue(os.path.exists(os.path.join(out, "shoukai", src)), f"{name}: {src}")
+            manual = os.path.join(out, "officepress")  # the manual of OfficePress: its own pages and pictures are there
+            for name in os.listdir(manual) if os.path.isdir(manual) else ():
+                if name.endswith(".html"):
+                    with open(os.path.join(manual, name), encoding="utf-8") as f:
+                        for link in re.findall(r'(?:href|src)="([^"#]+)', f.read()):
+                            if not link.startswith("https://"):
+                                self.assertTrue(os.path.exists(os.path.join(manual, link)), f"officepress/{name}: {link}")
             self.assertFalse(os.path.exists(os.path.join(out, "katsuyou.html")))  # server.py sends it to 使い方
             for gone in ("tameshi.js", "tameshi.html"):  # trying aiai with Gemini was taken out on 2026-12-15
                 self.assertFalse(os.path.exists(os.path.join(out, gone)), gone)

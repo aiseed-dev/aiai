@@ -1,0 +1,92 @@
+= OfficePress
+:lang: ja
+
+OfficePress は、Web サイトを書いて、管理して、公開するアプリです。1 人なら、サーバーなしで、自分の PC から Cloudflare Pages に公開できます。チームなら、自分たちの Web サーバーで共有できます。
+
+image::images/officepress-dashboard.png[OfficePress のダッシュボード。公開した投稿の数、最近の投稿、下書きを書き留める欄が並ぶ]
+
+最初の版(0.1.0a2)を、2026-12-28 に公開しました。無料で使える、試験公開の版です。
+
+== できること
+
+* 書く: 投稿と固定ページを、文書と同じ画面で書きます。書いた物は、Markdown のファイルとして、自分のフォルダーに保存します。AsciiDoc と HTML のファイルも、ページにできます。アコーディオン、ステップ、FAQ、ふきだしは、ボタンで入れます
+* 確かめる: 公開する前に、サイト全体を作り、公開したときの見た目を見られます
+* 公開する: ボタンを押すと、サイトを作って公開します
+* 戻す: だれが、いつ、何を直したかを記録します。投稿やページごとに、前の版に戻せます
+* 見た目を選ぶ: ブログ、会社・団体、手引き・お知らせの 3 つのデザインが入っています。普通の HTML と CSS なので、自分の AI に直してもらえます
+* WordPress から移す: WordPress で書き出したファイルから、投稿、固定ページ、カテゴリー、タグ、承認したコメントを、コマンドで読み込みます。画像も移すには、WordPress の `wp-content/uploads` のフォルダーを用意します。見た目(テーマ)とプラグインは移りません
+
+画面の並びと名前は、WordPress の管理画面に合わせてあります。
+
+image::images/officepress-editor.png[投稿を書く画面。左に本文、右に公開の状態、日付、カテゴリー、タグの欄がある]
+
+image::images/officepress-themes.png[デザインを選ぶ画面。標準、ブログ、会社・団体、手引き・お知らせが並ぶ]
+
+== 個人で使うか、チームで使うか
+
+最初に起動したときに選びます。
+
+|===
+| | 個人で使う | チームで使う
+| 書く人 | 1 人 | 10 人ぐらいまで
+| サーバー | 要りません | 自分たちの Linux のサーバー(Debian か Ubuntu)が 1 台要ります
+| 公開する所 | Cloudflare Pages(無料のアカウントを作ります) | 自分たちのサーバーか、Cloudflare Pages
+| お問い合わせのフォーム | 使えません | 使えます(自分たちのサーバーで受け取ります)
+| 日付を決めた公開 | 日付が来ると知らせが出るので、「公開」を押します | サーバーが自動で公開します(タイマーの準備が要ります)
+|===
+
+== 入れ方
+
+OfficePress は、aiseed office(文書と表計算のアプリ)のウィンドウで動くので、aiseed office も入れます。
+
+=== Debian と Ubuntu(64 ビットの PC)
+
+https://github.com/aiseed-dev/office/releases/latest/download/aiseed-office-linux-amd64.deb[aiseed office の .deb] をダウンロードして、入れます。もう入っているときは、次に進みます。
+
+[source,sh]
+----
+sudo apt install ./aiseed-office-linux-amd64.deb
+----
+
+次に、OfficePress を入れます。新しい版が出たら、`sudo apt upgrade` で 2 つとも新しくなります。
+
+[source,sh]
+----
+sudo apt update
+sudo apt install officepress
+----
+
+=== Mac(Apple シリコン)
+
+https://brew.sh/ja/[Homebrew] を入れてから、ターミナルで次のコマンドを動かします。aiseed office も一緒に入ります。
+
+[source,sh]
+----
+brew install --cask aiseed-dev/tap/aiseed-office aiseed-dev/tap/officepress
+----
+
+=== Windows、Intel の Mac、ほかの Linux
+
+インストーラーは無く、Python で入れます。手順は、https://github.com/aiseed-dev/office/blob/main/officepress/docs/ja/site-manual.adoc[詳しい手引き]の「必要な物」にあります。
+
+=== ファイルを直接ダウンロードする
+
+* https://github.com/aiseed-dev/office/releases/download/officepress-v0.1.0a2/officepress_0.1.0a2_amd64.deb[Debian と Ubuntu の .deb](56 MB)
+* https://github.com/aiseed-dev/office/releases/download/officepress-v0.1.0a2/OfficePress-0.1.0a2-macos-arm64.dmg[Mac(Apple シリコン)の .dmg](92 MB)
+* https://github.com/aiseed-dev/office/releases/download/officepress-v0.1.0a2/officepress-0.1.0a2-py3-none-any.whl[ほかの PC の wheel](0.4 MB)
+* https://github.com/aiseed-dev/office/releases/tag/officepress-v0.1.0a2[この版で変わったこと]
+
+== 手引きの「Web サイトを作る」との違い
+
+aiai の手引き https://aiai.aiseed.dev/skills/website.html[Web サイトを作る] では、自分の AI と一緒に、ページとサイトを作る仕組みを作ります。店の案内のように、ページが少なく、たまに直すサイトに向いています。
+
+OfficePress は、できあがったアプリです。お知らせやブログのように、続けて書いて公開するサイトや、何人かで書くサイトに向いています。
+
+== くわしい使い方
+
+* https://aiai.aiseed.dev/officepress/[OfficePress の手引き]: 入れてから、投稿を 1 つ公開するまでを、画面の写真で説明します
+* https://github.com/aiseed-dev/office/blob/main/officepress/docs/ja/site-manual.adoc[詳しい手引き]: すべての画面、設定、コマンドと、チームのサーバーの準備
+* https://github.com/aiseed-dev/office/tree/main/officepress[ソースコード](AGPL-3.0-or-later)
+* https://github.com/aiseed-dev/office/issues[不具合と要望の報告]
+
+(この頁の中身は、OfficePress の README、手引き、変更点で、2026-12-28 に、0.1.0a2 で確かめました。)

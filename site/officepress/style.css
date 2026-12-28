@@ -1,0 +1,116 @@
+/*
+Theme Name: OfficePress の手引き
+Description: デザイン「手引き・お知らせ」を元に、番号の付いた図と手順を横に並べます。
+*/
+/* docs: a menu column on the left (above the text on a narrow screen), tables for lists. */
+:root {
+  --text: #222a31; --muted: #66727d; --line: #dde2e7; --bg: #ffffff; --accent: #2457c5; --panel: #f4f6f8;
+  --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic UI", "Yu Gothic", "BIZ UDPGothic", Meiryo, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 1rem; line-height: 1.8; }
+a { color: var(--accent); }
+img { max-width: 100%; height: auto; }
+.frame { display: block; }
+@media (min-width: 52rem) { .frame { display: grid; grid-template-columns: 16rem minmax(0, 1fr); min-height: 100vh; } }
+.side { background: var(--panel); border-bottom: 1px solid var(--line); padding: 1rem 1.25rem; }
+@media (min-width: 52rem) { .side { border-bottom: 0; border-right: 1px solid var(--line); padding: 1.5rem 1.25rem; position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto; } }
+.side-name { display: block; font-size: 1.2rem; font-weight: bold; color: var(--text); text-decoration: none; line-height: 1.4; }
+.side-desc { margin: .3rem 0 1rem; font-size: .85rem; color: var(--muted); line-height: 1.6; }
+.side-desc:empty { display: none; }
+.side-menu { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+@media (min-width: 52rem) { .side-menu { display: block; } .side-menu a { display: block; } }
+.side-menu a { color: var(--text); text-decoration: none; padding: .25rem .5rem; border-radius: .3rem; }
+.side-menu a:hover { background: #e6ebf1; }
+.side-menu .sub-menu { display: block; padding-left: 1rem; font-size: .92rem; }
+.side h2 { font-size: .8rem; letter-spacing: .08em; color: var(--muted); margin: 1.5rem 0 .4rem; padding-left: .5rem; }
+.side-cats { list-style: none; margin: 0; padding: 0 0 0 .5rem; font-size: .92rem; display: flex; flex-wrap: wrap; gap: 0 1rem; }
+@media (min-width: 52rem) { .side-cats { display: block; } }
+.side-cats a { text-decoration: none; }
+.side-cats span { color: var(--muted); font-size: .8rem; }
+.main { padding: 1.5rem 1.25rem 0; display: flex; flex-direction: column; min-height: 100%; }
+@media (min-width: 52rem) { .main { padding: 2.5rem 3rem 0; } }
+main { flex: 1; max-width: 50rem; width: 100%; }
+main h1 { font-size: 1.8rem; line-height: 1.45; margin: 0 0 1rem; }
+main h2 { font-size: 1.35rem; margin: 2.2rem 0 .7rem; padding-bottom: .3rem; border-bottom: 1px solid var(--line); line-height: 1.5; }
+main h3 { font-size: 1.1rem; margin: 1.6rem 0 .5rem; }
+main p { margin: 0 0 1rem; }
+main table { border-collapse: collapse; margin: 1rem 0 1.5rem; max-width: 100%; }
+main th, main td { border: 1px solid var(--line); padding: .45rem .8rem; text-align: left; vertical-align: top; }
+main th { background: var(--panel); }
+main blockquote { margin: 1rem 0; padding: .25rem 1rem; border-left: 4px solid var(--accent); background: var(--panel); }
+main pre, main code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono CJK JP", monospace; font-size: .92em; }
+main pre { background: var(--panel); padding: .8rem 1rem; overflow-x: auto; border: 1px solid var(--line); }
+.meta { color: var(--muted); font-size: .85rem; margin: 0; }
+.meta:empty, .cats:empty, .lead:empty, .row-text:empty { display: none; }
+.cats { font-size: .85rem; margin-top: 1.5rem; }
+.cats:not(:empty)::before { content: "カテゴリー: "; color: var(--muted); }
+.cats a { margin-right: .6rem; }
+.lead { color: var(--muted); font-size: 1.05rem; }
+.notices { width: 100%; display: table; }
+.notices th { font-size: .85rem; color: var(--muted); }
+.notices .col-date { white-space: nowrap; width: 7.5rem; color: var(--muted); }
+.notices .col-cats { font-size: .85rem; }
+.notices .col-cats a { margin-right: .4rem; }
+.row-text { display: block; font-size: .85rem; color: var(--muted); }
+@media (max-width: 40rem) {
+  .notices thead { display: none; }
+  .notices, .notices tbody, .notices tr, .notices td { display: block; width: 100%; }
+  .notices tr { border: 1px solid var(--line); margin-bottom: .75rem; padding: .25rem 0; }
+  .notices td { border: 0; padding: .1rem .8rem; }
+}
+.more { margin-top: 1rem; }
+.site-foot { border-top: 1px solid var(--line); margin-top: 3rem; padding: .8rem 0 1.2rem; color: var(--muted); font-size: .85rem; }
+.site-foot p { margin: 0; }
+.site-foot p:empty { display: none; }
+.foot-menu { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; padding: .5rem 0; }
+.foot-menu:empty { display: none; }
+@media print { .side, .site-foot { display: none; } .frame { display: block; } }
+
+/* Columns, galleries and embeds written by the HTML editor and the WordPress import. */
+.columns { display: grid; gap: 1.5rem; margin: 1.5rem 0; }
+.columns > * > :first-child { margin-top: 0; }
+@media (min-width: 40rem) {
+  .columns-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .columns-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .columns-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.75rem; margin: 1.5rem 0; }
+.gallery figure { margin: 0; }
+.gallery img { width: 100%; height: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
+iframe { max-width: 100%; border: 0; }
+
+/* The breadcrumbs, the table of contents, the featured picture and the links to other articles. */
+.breadcrumb { font-size: .85rem; color: var(--muted); margin: 0 0 1rem; line-height: 1.6; }
+.featured { display: block; max-width: 100%; height: auto; margin: 0 0 1.5rem; }
+.toc { border: 1px solid var(--line); background: var(--panel); padding: .8rem 1.25rem; margin: 1.5rem 0; font-size: .95rem; }
+.toc .toc-title { font-weight: bold; margin: 0; }
+.toc ul { margin: .25rem 0; padding-left: 1.3rem; }
+.related { margin: 2.5rem 0 0; }
+.related h2 { font-size: 1.15rem; margin: 0 0 .5rem; }
+.related ul { margin: 0; padding-left: 1.3rem; }
+.related span { color: var(--muted); font-size: .85rem; }
+.post-nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1.5rem; margin: 2.5rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); font-size: .95rem; }
+.post-nav .next { margin-left: auto; text-align: right; }
+@media print { .breadcrumb, .toc, .related, .post-nav { display: none; } }
+
+/* The manual with pictures. A list right after a picture has the numbers of the frames in it. */
+main { max-width: 66rem; }
+.entry > p, .entry > ul { max-width: 46rem; }
+.entry > p:has(> img:only-child) { max-width: none; margin: 1.25rem 0; }
+.entry img { height: auto; }
+.entry h2 { clear: both; margin-top: 3.5rem; }
+.entry h3 { clear: both; }
+.entry table { clear: both; }
+.entry p:has(> img[src*="shot-"]) img { width: 100%; }
+.entry img[src*="result"] { border: 1px solid var(--line); width: 32rem; }
+.entry p:has(> img) + ol { list-style: none; counter-reset: step; padding: 0; }
+.entry p:has(> img) + ol > li { counter-increment: step; position: relative; padding: 0 0 1rem 2.6rem; line-height: 1.65; }
+.entry p:has(> img) + ol > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: #c9341c; color: #fff; font-weight: bold; line-height: 1.75rem; text-align: center; }
+.entry p:has(> img) + ol + p, .entry p:has(> img) + ol ~ pre { clear: both; }
+.entry img[src*="flow-"] { width: 100%; max-width: 44rem; }
+@media (min-width: 75rem) {
+  .entry p:has(> img[src*="shot-"]):has(+ ol) { float: left; width: 66%; margin: 0 0 3.5rem; }
+  .entry p:has(> img[src*="shot-"]) + ol { margin: 0 0 1.5rem 69%; }
+}

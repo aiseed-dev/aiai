@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>はじめに - OfficePress の手引き</title>
+<meta name="description" content="1 人でサイトを作る人のための説明です。">
+<link rel="stylesheet" href="content.css">
+<link rel="stylesheet" href="style.css">
+<link rel="canonical" href="https://aiai.aiseed.dev/officepress/start.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="はじめに">
+<meta property="og:description" content="1 人でサイトを作る人のための説明です。">
+<meta property="og:url" content="https://aiai.aiseed.dev/officepress/start.html">
+<meta property="og:site_name" content="OfficePress の手引き">
+<meta property="og:locale" content="ja_JP">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "ホーム", "item": "https://aiai.aiseed.dev/officepress/"}, {"@type": "ListItem", "position": 2, "name": "はじめに", "item": "https://aiai.aiseed.dev/officepress/start.html"}]}</script>
+</head>
+<body>
+<div class="frame">
+<nav class="side">
+<a class="side-name" href="index.html">OfficePress の手引き</a>
+<p class="side-desc">書いたページを、Web サイトとして公開するアプリの使い方です。</p>
+<div class="side-menu">
+<a href="index.html">ホーム</a>
+<a href="start.html">はじめに</a>
+<a href="write.html">投稿を書いて公開する</a>
+</div>
+</nav>
+<div class="main">
+<main>
+<div class="entry">
+<h1 class="title">はじめに</h1>
+<p>1 人でサイトを作る人のための説明です。</p>
+<p><img src="images/flow-start.svg" alt="PC に入れる、自分のサイトを作る、Cloudflare につなぐ、公開するの順に進む"></p>
+<h2 id="pc-に入れる">PC に入れる</h2>
+<p>OfficePress は、aiseed office のウィンドウで動きます。2 つとも入れます。</p>
+<h3 id="debian-と-ubuntu">Debian と Ubuntu</h3>
+<ol>
+  <li><a href="https://github.com/aiseed-dev/office/releases">Releases のページ</a>から、aiseed office の <code>.deb</code> をダウンロードして入れます。もう入っているときは、次に進みます。</li>
+  <li>ターミナルで、次のコマンドを動かします。</li>
+</ol>
+<pre style="font-family:ui-monospace,SFMono-Regular,Consolas,'Noto Sans Mono',monospace;background:#f6f8fa;padding:.8em 1em;border-radius:4px;overflow-x:auto"><code class="language-sh">sudo apt update
+sudo apt install officepress</code></pre>
+<h3 id="macapple-シリコン">Mac(Apple シリコン)</h3>
+<p><a href="https://brew.sh/ja/">Homebrew</a> を入れてから、ターミナルで次のコマンドを動かします。aiseed office も一緒に入ります。</p>
+<pre style="font-family:ui-monospace,SFMono-Regular,Consolas,'Noto Sans Mono',monospace;background:#f6f8fa;padding:.8em 1em;border-radius:4px;overflow-x:auto"><code class="language-sh">brew install --cask aiseed-dev/tap/aiseed-office aiseed-dev/tap/officepress</code></pre>
+<p>ほかの PC に入れる方法は、<a href="https://github.com/aiseed-dev/office/blob/main/officepress/docs/ja/site-manual.adoc">詳しい手引き</a>の「必要な物」にあります。</p>
+<h2 id="使い方を選ぶ">使い方を選ぶ</h2>
+<p>デスクトップのメニュー(Mac では「アプリケーション」フォルダー)から、OfficePress を起動します。</p>
+<p><img src="images/shot-mode.svg" alt="最初の準備の画面"></p>
+<ol>
+  <li><strong>「個人で使う」を押す</strong><br>
+サイトを作る画面に進みます。</li>
+</ol>
+<h2 id="サイトを作る">サイトを作る</h2>
+<p><img src="images/shot-make-site.svg" alt="サイトを作る画面"></p>
+<ol>
+  <li><strong>サイトのタイトルを入れる</strong><br>
+どのページにも出ます。</li>
+  <li><strong>自分の名前を入れる</strong><br>
+投稿を書いた人の名前になります。</li>
+  <li><strong>公開の名前を決める</strong><br>
+サイトのアドレスになります。<code>sample-shoten</code> なら、<code>sample-shoten.pages.dev</code> です。英小文字、数字、<code>-</code> を使えます。</li>
+  <li><strong>フォルダーを確かめる</strong><br>
+投稿と画像を入れる場所です。そのままでも使えます。</li>
+  <li><strong>「サイトを作る」を押す</strong><br>
+この PC の中に作ります。まだ公開されません。</li>
+</ol>
+<h2 id="cloudflare-につなぐ">Cloudflare につなぐ</h2>
+<p>Cloudflare Pages は、サイトを置く場所です。先に <a href="https://dash.cloudflare.com/sign-up">Cloudflare の無料のアカウント</a>を作ります。</p>
+<p><img src="images/shot-cloudflare.svg" alt="Cloudflare につなぐ画面"></p>
+<ol>
+  <li><strong>「Cloudflare を開く」を押す</strong><br>
+ブラウザーで、Cloudflare の画面が開きます。</li>
+  <li><strong>アカウント ID を貼り付ける</strong><br>
+Cloudflare の「Workers &amp; Pages」の画面にあります。</li>
+  <li><strong>API トークンを貼り付ける</strong><br>
+Cloudflare の設定の「API トークン」(API tokens)で作ります。権限は「Cloudflare Pages」の「編集」(Edit)だけにします。トークンが表示されるのは、作ったときの 1 回だけです。</li>
+  <li><strong>「保存して確かめる」を押す</strong><br>
+「Cloudflare につながりました。」と出れば、準備は終わりです。</li>
+</ol>
+<p>API トークンは、パスワードと同じように扱います。人に見せたり、投稿に書いたりしません。作り方は、<a href="https://developers.cloudflare.com/fundamentals/api/get-started/create-token/">Cloudflare の説明</a>(英語)にもあります。</p>
+<h2 id="投稿を書いて公開する">投稿を書いて公開する</h2>
+<p>「投稿一覧へ」を押して、最初の投稿を書きます。手順は、<a href="write.html">投稿を書いて公開する</a>にあります。</p>
+<p>最初の公開のすぐ後は、ページが開けないことがあります。1、2 分待ってから、もう一度開きます。</p>
+<h2 id="つながらないとき">つながらないとき</h2>
+<table>
+  <colgroup><col style="width:50.0%"><col style="width:50.0%"></colgroup>
+  <thead>
+  <tr><th>アプリの文</th><th>すること</th></tr>
+  </thead>
+  <tr><td>Cloudflare が、このトークンを受け付けませんでした。</td><td>アカウント ID と、トークンの権限を確かめます</td></tr>
+  <tr><td>Cloudflare につながりません。</td><td>ネットワークを確かめて、もう一度「保存して確かめる」を押します</td></tr>
+</table>
+<p>投稿と画像があるのは、この PC のサイトのフォルダーだけです。フォルダー全体の写しを、別のディスクに取っておきます。</p>
+
+</div>
+</main>
+<footer class="site-foot">
+<nav class="foot-menu"><a href="https://aiai.aiseed.dev/shoukai/officepress.html">OfficePress の紹介</a>
+<a href="https://aiai.aiseed.dev/">aiai.aiseed.dev</a></nav>
+</footer>
+</div>
+</div>
+</body>
+</html>

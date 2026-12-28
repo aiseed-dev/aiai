@@ -589,6 +589,8 @@ main.doc button.button { font: inherit; font-weight: 700; cursor: pointer; }
 /* diagrams on the thinking page: drawn tall, so they read on a phone */
 .fig { margin: 20px auto 8px; max-width: 420px; }
 .fig svg, .fig img { width: 100%; height: auto; display: block; }
+.shoukai .fig { max-width: none; }
+.shoukai .fig img { border: 1px solid var(--line); border-radius: 8px; }
 .fig text { text-anchor: middle; font-family: inherit; font-size: 15px; fill: var(--fg); }
 .fig text.small { font-size: 13.5px; }
 .fig text.strong, .fig .strong text { font-weight: 700; }
