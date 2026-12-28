@@ -48,7 +48,7 @@ def main():
             old.unlink()
         subprocess.run(["node", str(HERE / "shoot3d.mjs"), str(work / f"{vid}.movie.json"), str(folder), os.environ.get("CHROMES", "8"), *seconds], check=True)
         return None
-    want, have = round(times["total"] * FPS), len(list(folder.glob("f*.jpg")))
+    want, have = int(times["total"] * FPS + .5), len(list(folder.glob("f*.jpg")))  # rounds like Math.round in shoot3d.mjs
     if want != have:
         raise SystemExit(f"{have} frames, but {want} are needed")
     make.encode(["-framerate", str(FPS), "-i", str(folder / "f%05d.jpg")], work, vid, times["total"], ["-preset", "medium", "-crf", "21"])
