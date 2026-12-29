@@ -141,6 +141,7 @@ ____
 | https://aiai.aiseed.dev/skills/website.html[Web サイトを作る] | 自分で作ると決めたとき。公開してよい事実だけで、静的なページを作る
 | https://aiai.aiseed.dev/skills/moushikomi.html[申し込みを受ける] | Apple ID か Google ID でサインインした人から、取り置きや予約を受ける
 | https://aiai.aiseed.dev/skills/genba.html[現場で VLM を使う] | 畑、店、空き家、民泊の写真や映像を AI に読ませ、判断を助ける
+| https://aiai.aiseed.dev/skills/sekkei.html[自分で使う物を設計する] | 棚、台、作業の道具、取り替えの部品を、AI と話しながら設計する。作る前に、寸法と強さを人が確かめる
 | https://aiai.aiseed.dev/skills/kaiseki.html[読まれ方の記録で、サイトを直す] | 読む人がどこで読み、何を探しているかを、Cookie を置かずに記録し、ページを直す
 | https://aiai.aiseed.dev/skills/kanri.html[自分のシステムを、自分で管理する] | 毎日のログを数えて AI に読ませ、自分のサーバーを守る
 | https://aiai.aiseed.dev/skills/tenshoku.html[転職を考える] ・ https://aiai.aiseed.dev/skills/gakusei.html[AI の時代、何を学ぶか] ・ https://aiai.aiseed.dev/skills/keikaku.html[自然農法の経営計画] | 必要なときに

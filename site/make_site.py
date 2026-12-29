@@ -25,7 +25,7 @@ OUT = os.path.join(HERE, "public")
 
 # The order of the guides, and the label each guide's page shows; others come last
 STEPS = [("AI の活用法", ["rireki", "website", "moushikomi", "genba", "kaiseki", "kanri"]),
-         ("手引き", ["tenshoku", "kigyou", "gakusei", "keikaku"])]
+         ("手引き", ["tenshoku", "kigyou", "gakusei", "sekkei", "keikaku"])]
 
 
 # ---- reading Markdown -------------------------------------------------------------------

@@ -214,6 +214,7 @@ GitHub の画面では表になります。表計算やワープロのソフト�
 | [kigyou](kigyou/) | 起業するときに、誰に何を売るかを決め、小さく売って確かめ、企画書を書き、個人で始めるか法人(株式会社、合同会社)を作るかを選んで、届出や登記まで進めるスキル。法人の設立の費用、流れ、設立の後の届出は、出典と確かめた日付き。人を雇うときの会社の決まり(財務規則、就業規則など)の、標準の形と注意書きは、aiai tools の [kitei](https://github.com/aiseed-dev/aiai-tools/tree/main/kitei) |
 | [gakusei](gakusei/) | AI の時代、何を学ぶか。高校生と大学の 1 回生が、AI と小さなアプリを作り、作る中のやり取りから自分の長所を見つけ、何を学び、何をするかを決めるスキル |
 | [genba](genba/) | 現場で撮った写真を VLM(画像を読む AI)に見せて、仕事の判断を助ける小さなアプリを作るスキル。何を見るかは本人が決め、AI の答えは人が確かめて記録する |
+| [sekkei](sekkei/) | 自分の仕事や暮らしで要る物(棚、台、作業の道具、取り替えの部品)を、AI と話しながら設計するスキル。使い道と寸法は本人が決め、AI が 3D の形と図面にし、作る前に人が寸法、つなぎ方、強さを確かめる |
 | [rirekisho](rirekisho/) | 履歴書の様式(厚生労働省の様式例、JIS 様式)と、欄の決まり |
 | [website](website/) | 事業の Web サイトを作るスキル。開業届と同じデータから公開してよい事実だけを写し、Cloudflare Pages で公開する。名前の要らないお問い合わせは Cloudflare の Workers と R2 で受ける |
 | [moushikomi](moushikomi/) | Apple ID か Google ID でサインインした人から、申し込み(取り置き、予約、注文など)を受けるスキルと仕組み。預かる項目を adoc に書き、画面は Flet で作る |
@@ -256,7 +257,7 @@ officework の Issues に報告します。
   - `moushikomi/` を本物の Apple と Google で使うこと。iPhone と Android のアプリへの書き出し
   - アプリへの書き出し(`flet build`)
   - `office/` の Linux と Windows での動き
-  - `tenshoku/`、`kigyou/`、`gakusei/`、`genba/` のスキルを、実際に人と AI で通して使うこと
+  - `tenshoku/`、`kigyou/`、`gakusei/`、`genba/`、`sekkei/` のスキルを、実際に人と AI で通して使うこと
 - これから作る物:
   - `kaigyo/` と `rirekisho/` の `SKILL.md`(いまは、開業届では `todoke.py` が AI への依頼の文を書きます)
   - 定款、設立の登記の申請書、法人設立届出書の項目(`kigyou/` は、いまは手引きだけです)
