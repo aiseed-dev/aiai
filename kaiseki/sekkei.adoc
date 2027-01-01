@@ -40,7 +40,7 @@ kaiseki は、自分のサイトを読む人が、どのページを、どこま
 * 読む人は、自分の番号で、記録を見ることも、消すこともできます
 * 出来事に付ける値(`value`)は、短い言葉だけにします。氏名、住所、電話などの識別情報を入れません
 * サイトの中の検索で探した言葉は、そのまま記録します。言葉に識別情報が入ることがあるので、記録を外に出しません。
-  aiai の検索では、Google Cloud の Gemini にも渡します(これは `site/server.py` の `/api/sagasu` の動きです)
+  aiai の検索は、`AIAI_SAGASU` を付けたときだけ Gemini にも渡します(`site/server.py` の `/api/sagasu`。aiai のサイトでは付けていません)
 
 == 3. 全体の構成
 
@@ -54,7 +54,7 @@ server.py(標準ライブラリ、127.0.0.1:8420) ── 入れる前に検査�
    ▼
 SQLite(hits と links)
    ▼
-tools/kaiseki_matome.py ── 毎日 0 時 10 分(日本時間)。前の日を adoc と json にまとめ、AI の所見を足す
+tools/kaiseki_matome.py ── 毎日 0 時 10 分(日本時間)。前の日を adoc と json にまとめる(`--ai` を付けると AI の所見も足す)
    ▼
 YYYY-MM-DD.adoc / .json ── 人と AI が読み、ページを直す
 ----

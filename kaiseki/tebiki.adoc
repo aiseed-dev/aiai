@@ -92,9 +92,8 @@ python3 kaiseki/test_server.py
 
 === 1.9 毎日のまとめを自動で動かす(2 か所とも同じ形)
 
-受け口のサーバーごとに、systemd の service と timer を置きます。違うのは、DB の場所、サイトのホスト、
-`--ai gemini` を付けるかだけです。`--ai gemini` は Google Cloud のサービスアカウントで動くので、
-aiai の VM だけに付けます。deb2 では付けず、まとめ(`.adoc`)を本人の AI に読ませます。
+受け口のサーバーごとに、systemd の service と timer を置きます。違うのは、DB の場所とサイトのホスト
+だけです。どちらも AI の所見は付けず、まとめ(`.adoc`)を本人の AI に読ませます。
 
 [cols="1,2,2"]
 |===
@@ -104,7 +103,6 @@ aiai の VM だけに付けます。deb2 では付けず、まとめ(`.adoc`)を
 | DB | `~/aiai-server/kaiseki/kaiseki.db` | `/home/dev/kaiseki/data/kaiseki.db`
 | サイト | `aiai.aiseed.dev` | `weather.time-j.net`
 | 書く先 | `~/aiai-server/kaiseki` | `/home/dev/kaiseki/matome`
-| AI の所見 | `--ai gemini` | 付けない
 |===
 
 [source,ini]

@@ -185,6 +185,11 @@ class BuildTest(unittest.TestCase):
                 self.assertFalse(os.path.exists(os.path.join(out, gone)), gone)
             for gone in ("news", os.path.join("skills", "news.html")):  # the news was taken out on 2026-12-07
                 self.assertFalse(os.path.exists(os.path.join(out, gone)), gone)
+            # nothing is sent to Gemini since 2027-01-02, and the pages on the record say so
+            with open(os.path.join(out, "privacy.html"), encoding="utf-8") as f:
+                self.assertNotIn("<h2>3. Gemini", f.read())
+            with open(os.path.join(out, "kaiseki", "index.html"), encoding="utf-8") as f:
+                self.assertNotIn("Gemini 3.8 Flash", f.read())
             # the page 使い方 is the short form of the manual: the four sections, the figure, the links to the rest
             with open(os.path.join(out, "tsukaikata.html"), encoding="utf-8") as f:
                 usage = f.read()

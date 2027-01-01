@@ -68,12 +68,15 @@ handle {
 
 ## 毎日のまとめと、直す段
 
-VM の systemd の timer `aiai-kaiseki-matome` が、毎日 0 時 10 分(日本時間)に `tools/kaiseki_matome.py` で前の日を
-まとめ、Gemini 3.8 Flash(Google Cloud)の所見を付けて、`~/aiai-server/kaiseki/YYYY-MM-DD.adoc` と `.json` に書きます。
+deb2 の systemd の timer `aiai-kaiseki-matome` が、毎日 0 時 10 分(日本時間)に `tools/kaiseki_matome.py` で前の日を
+まとめ、`~/aiai-server/kaiseki/YYYY-MM-DD.adoc` と `.json` に書きます。
 
 ```
-python3 tools/kaiseki_matome.py --db ~/aiai-server/kaiseki/kaiseki.db --site aiai.aiseed.dev --out ~/aiai-server/kaiseki --ai gemini
+python3 tools/kaiseki_matome.py --db ~/aiai-server/kaiseki/kaiseki.db --site aiai.aiseed.dev --out ~/aiai-server/kaiseki
 ```
+
+`--ai gemini` を付けると、Gemini の所見を足せます。aiai では、表示が少なく、Gemini が混み合って書けない日が続いたので、
+2027-01-02 に外しました。
 
 手元の PC では、アプリの「解析」のタブ(`AIAI_LOCAL=1`)が、まとめを SSH で取り込み、`naosu.py` を動かします。
 

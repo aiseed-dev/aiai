@@ -7,8 +7,6 @@ User=aiai
 WorkingDirectory=/home/aiai/aiai
 Environment=AIAI_SITE=https://aiai.aiseed.dev
 # The site search runs without AI (AIAI_SAGASU unset): words still find pages.
-# GOOGLE_API_KEY (the free Gemini API), for the search's AI when AIAI_SAGASU is set; owner aiai, 600
-EnvironmentFile=/home/aiai/aiai-server/secrets.env
 ExecStartPre=/home/aiai/miniforge3/envs/aiai/bin/python site/make_assets.py
 ExecStartPre=/home/aiai/miniforge3/envs/aiai/bin/python site/make_site.py
 ExecStart=/home/aiai/miniforge3/envs/aiai/bin/python site/server.py --host 127.0.0.1 --port 8020

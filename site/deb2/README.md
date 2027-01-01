@@ -19,7 +19,6 @@ deb2 で `sudo` を打つのは本人です。
 |---|---|
 | コード | `/home/aiai/aiai`(GitHub の main。`aiai-deploy` が写す) |
 | 記録 | `/home/aiai/aiai-server/`(VM の `~/aiai-server/` から `shinsa/` を除いた物) |
-| Gemini の鍵(`GOOGLE_API_KEY`。サイトの中の検索の AI と、毎日のまとめの所見が使う) | `/home/aiai/aiai-server/secrets.env`(持ち主 aiai、600) |
 | Python | `/home/aiai/miniforge3/envs/aiai` |
 
 ## 順
